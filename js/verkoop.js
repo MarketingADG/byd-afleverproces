@@ -5,7 +5,7 @@
 /* Mijn dashboard voor verkoper en afleverspecialist (feedback Mark 2026-12-08): alles rond de
    verkoop van één persoon, niets over de werkplaats. Cijfers bovenaan, daaronder wat er nu
    van jou gevraagd wordt, de afleveringen van de komende twee weken, de auto's onderweg en
-   wat er per maand is afgeleverd. Alles wordt uit de orders berekend. */
+   wat er per maand is afgeleverd, en de omzet van deze maand. Alles wordt uit de orders berekend. */
 
 const ik = kopbalk("mijn");
 const orders = laadOrders();
@@ -62,7 +62,15 @@ function teken() {
     return { naam: MAAND[begin.getMonth()], n: mijn.filter(o => afgeleverdOp(o) && afgeleverdOp(o) >= van && afgeleverdOp(o) <= tot).length };
   });
   const max = Math.max(...maanden.map(m => m.n), 1);
-  const premieOpen = lopend.reduce((t, o) => t + (o.premie && typeof o.premie.bedrag === "number" ? o.premie.bedrag : 0) + (o.heeftDeal && typeof o.deal?.bedrag === "number" ? o.deal.bedrag : 0), 0);
+  /* Omzet (Jasper 2026-12-09, in plaats van de premies): wat de afgeleverde auto's deze maand
+     opbrengen, incl. btw. Per auto de verkoopprijs, anders het toe te betalen bedrag. */
+  const prijs = o => typeof o.verkoopprijs === "number" ? o.verkoopprijs : typeof o.te_betalen === "number" ? o.te_betalen : 0;
+  const maandStart = naarIso(new Date(v.getFullYear(), v.getMonth(), 1));
+  const dezeMaand = mijn.filter(o => afgeleverdOp(o) && afgeleverdOp(o) >= maandStart);
+  const verkochtDezeMaand = mijn.filter(o => !o.concept && (o.aangemaakt || "").slice(0, 10) >= maandStart);
+  const omzet = dezeMaand.reduce((t, o) => t + prijs(o), 0);
+  const omzetVerkocht = verkochtDezeMaand.reduce((t, o) => t + prijs(o), 0);
+  const zonderBedrag = dezeMaand.filter(o => !prijs(o)).length;
 
   const tegel = (n, lbl, kleur = "") => `<div><div class="getal ${kleur}">${n}</div><div class="lbl">${lbl}</div></div>`;
   const regel = (o, kop, sub, kleur, fase, wanneer = "") => `<a class="taak" href="order.html?id=${o.id}${fase ? "#fase-" + fase : ""}"><span class="stip st-${kleur}"></span>
@@ -99,9 +107,9 @@ function teken() {
       <section class="paneel"><h2>Afgeleverd per maand</h2>
         ${maanden.slice().reverse().map(m => `<div class="balk-rij"><span>${m.naam}</span><div class="baan"><div class="balk" style="width:${Math.round(m.n / max * 100)}%"></div></div><span class="n">${m.n}</span></div>`).join("")}
       </section>
-      <section class="paneel"><h2>Premies op lopende orders</h2>
-        <div class="afl-cijfers"><div><div class="getal">${bedrag(premieOpen) || "€ 0"}</div><div class="lbl">Te ontvangen van BYD, premies en speciale deals incl. btw</div></div></div>
-        <p class="toelichting">${lopend.filter(o => o.type === "nieuw" && !o.premie).length} nieuwe ${lopend.filter(o => o.type === "nieuw" && !o.premie).length === 1 ? "auto" : "auto's"} zonder gekozen premie.</p>
+      <section class="paneel"><h2>Omzet ${MAAND[v.getMonth()]}</h2>
+        <div class="afl-cijfers"><div><div class="getal">${bedrag(omzet) || "€ 0"}</div><div class="lbl">${dezeMaand.length} ${dezeMaand.length === 1 ? "auto" : "auto's"} afgeleverd, incl. btw</div></div></div>
+        <p class="toelichting">Verkocht deze maand: ${verkochtDezeMaand.length} ${verkochtDezeMaand.length === 1 ? "auto" : "auto's"}, ${bedrag(omzetVerkocht) || "€ 0"} incl. btw.${zonderBedrag ? ` ${zonderBedrag} afgeleverd zonder bedrag, die tellen niet mee.` : ""} Per auto de verkoopprijs, anders het toe te betalen bedrag.</p>
       </section>
     </div>`;
 }

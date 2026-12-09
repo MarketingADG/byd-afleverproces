@@ -595,20 +595,23 @@ details.opgelost .items{margin-top:10px}
 .punt .ctl .rij-knoppen{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 
 /* ---------- importlijst als fasebord (2026-12-09) ---------- */
-.imp-bord{display:flex;flex-direction:column;gap:10px}
-.imp-fase{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px;background:var(--vlak);border-radius:14px;padding:12px}
-.imp-fase-kop h2{font-size:var(--t-tekst);font-weight:800}
-.imp-fase-kop .n{font-size:var(--t-klein);font-weight:700;background:var(--surface);border-radius:999px;padding:1px 8px;margin-left:4px}
+/* importlijst als fasebord: een kolom per stap, van links naar rechts (Jasper 2026-12-09) */
+.imp-bord{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(148px,1fr);gap:8px;overflow-x:auto;padding-bottom:8px;align-items:start}
+.imp-fase{display:flex;flex-direction:column;gap:8px;background:var(--vlak);border-radius:12px;padding:8px;min-height:220px}
+.imp-fase-kop{padding:2px 4px}
+.imp-fase-kop h2{font-size:var(--t-tekst);font-weight:800;line-height:1.25}
+.imp-fase-kop .n{font-size:var(--t-klein);font-weight:700;background:var(--surface);border-radius:999px;padding:1px 8px;margin-left:4px;white-space:nowrap}
 .imp-fase-kop p{font-size:var(--t-klein);margin-top:4px}
-.imp-kaarten{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
-.imp-kaarten .kolom-leeg{padding:10px 4px;text-align:left}
-.imp-kaart{width:250px;margin:0}
+.imp-kaarten{display:flex;flex-direction:column;gap:8px}
+.imp-kaarten .kolom-leeg{padding:6px 2px;font-size:var(--t-klein)}
+.imp-kaart{width:auto;margin:0;padding:10px}
+.imp-kaart .imp-stap .knop,.imp-kaart .imp-stap button{font-size:var(--t-klein);padding:6px 9px}
 .imp-kaart .wie{font-weight:700}
 .imp-kaart .sub{font-size:var(--t-klein);margin-top:2px}
 .imp-kaart .imp-stap{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.imp-kaart .imp-stap .invoer{flex:1;min-width:0}
+.imp-kaart .imp-stap .knop,.imp-kaart .imp-stap button{white-space:normal;text-align:left}
+.imp-kaart .imp-stap .invoer{flex:1 1 100%;min-width:0;width:auto}
 .imp-kaart.gemarkeerd{outline:2px solid var(--st-oranje)}
-@media (max-width:760px){.imp-fase{grid-template-columns:1fr}.imp-kaart{width:100%}}
 
 /* ---------- nieuwe order: andere soorten (2026-12-09) ---------- */
 .knop-nieuw:has(+ .nieuw-anders){margin-bottom:6px}
