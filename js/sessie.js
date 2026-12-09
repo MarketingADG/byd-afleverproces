@@ -197,7 +197,7 @@ function agendaVelden(json) {
   try {
     const o = JSON.parse(json);
     return JSON.stringify([o.concept, o.gewist, o.afleverdatum, o.aflevertijd,
-      o.klant && o.klant.naam, o.klant && o.klant.aanhef, o.auto && o.auto.model, o.auto && o.auto.chassis,
+      o.klant && o.klant.naam, o.klant && o.klant.aanhef, o.klant && o.klant.bedrijf, o.auto && o.auto.model, o.auto && o.auto.chassis,
       o.auto && o.auto.kenteken, o.verkoper, o.mastercare, o.ordernummer]);
   } catch (e) { return ""; }
 }

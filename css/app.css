@@ -593,3 +593,31 @@ details.opgelost .items{margin-top:10px}
 .premietabel .premie-waarde{white-space:nowrap}
 .premietabel .premie-waarde span{margin-left:6px;color:var(--muted);font-size:.85em}
 .punt .ctl .rij-knoppen{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ---------- importlijst als fasebord (2026-12-09) ---------- */
+.imp-bord{display:flex;flex-direction:column;gap:10px}
+.imp-fase{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px;background:var(--vlak);border-radius:14px;padding:12px}
+.imp-fase-kop h2{font-size:var(--t-tekst);font-weight:800}
+.imp-fase-kop .n{font-size:var(--t-klein);font-weight:700;background:var(--surface);border-radius:999px;padding:1px 8px;margin-left:4px}
+.imp-fase-kop p{font-size:var(--t-klein);margin-top:4px}
+.imp-kaarten{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.imp-kaarten .kolom-leeg{padding:10px 4px;text-align:left}
+.imp-kaart{width:250px;margin:0}
+.imp-kaart .wie{font-weight:700}
+.imp-kaart .sub{font-size:var(--t-klein);margin-top:2px}
+.imp-kaart .imp-stap{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.imp-kaart .imp-stap .invoer{flex:1;min-width:0}
+.imp-kaart.gemarkeerd{outline:2px solid var(--st-oranje)}
+@media (max-width:760px){.imp-fase{grid-template-columns:1fr}.imp-kaart{width:100%}}
+
+/* ---------- nieuwe order: andere soorten (2026-12-09) ---------- */
+.knop-nieuw:has(+ .nieuw-anders){margin-bottom:6px}
+.nieuw-anders{display:flex;flex-direction:column;gap:1px;margin-bottom:16px}
+.nieuw-anders a{font-size:var(--t-klein);font-weight:600;text-decoration:none;padding:4px 10px;border-radius:6px}
+.nieuw-anders a:hover{background:var(--surface-2)}
+
+/* ---------- kentekenmail plakken (2026-12-09) ---------- */
+.kirpestein{margin-bottom:16px}
+.kirpestein summary{font-weight:700;cursor:pointer}
+.kirpestein p{font-size:var(--t-klein);margin:8px 0}
+.kirpestein textarea{width:100%;margin-bottom:8px}

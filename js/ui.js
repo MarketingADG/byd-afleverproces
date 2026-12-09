@@ -43,7 +43,8 @@ function relatief(iso) {
   return n > 0 ? `over ${n} dagen` : `${-n} dagen geleden`;
 }
 function initialen(naam) { return naam.split(" ").filter(w => /^\p{Lu}/u.test(w)).map(w => w[0]).join(""); }
-function eersteKlein(s) { return s ? s[0].toLowerCase() + s.slice(1) : ""; }
+/* afkortingen als BPM en RDW blijven in hoofdletters */
+function eersteKlein(s) { return !s ? "" : /^[A-Z]{2}/.test(s) ? s : s[0].toLowerCase() + s.slice(1); }
 function faseLabel(nr) { return nr === "ott" ? "5.1" : String(nr); }
 
 /* ---------- wie kijkt er ---------- */
@@ -99,6 +100,7 @@ function icoon(naam, maat = 18) {
 
 const MENU = {
   overzicht: ["index.html", "Overzicht", "auto"],
+  mijn: ["verkoop.html", "Mijn dashboard", "dashboard"],
   taken: ["taken.html", "Mijn taken", "taken"],
   import: ["import.html", "Importlijst", "import"],
   poetsen: ["poetsen.html", "Poetsplanning", "poetsen"],
@@ -108,8 +110,8 @@ const MENU = {
   premies: ["premies.html", "Premielijst", "premie"]
 };
 const MENU_PER_ROL = {
-  verkoper: ["overzicht", "taken", "import", "poetsen"],
-  afleverspecialist: ["overzicht", "taken", "import", "poetsen"],
+  verkoper: ["overzicht", "mijn", "taken", "import", "poetsen"],
+  afleverspecialist: ["overzicht", "mijn", "taken", "import", "poetsen"],
   serviceadviseur: ["werkplaats", "behandeld"],
   poetser: ["poetsen"],
   administratie: ["taken"],
@@ -124,7 +126,8 @@ function zijmenuEl(ik, actief, tellers) {
   zij.innerHTML = `
     <a class="zij-merk" href="${startpagina(ik.rol)}"><img src="assets/cobranding-byd.svg" alt="BYD en ADG Groep"></a>
     <div class="zij-titel">Afleverproces ${esc(ik.vestiging)}</div>
-    ${["verkoper", "afleverspecialist", "manager"].includes(ik.rol) ? `<a class="knop-nieuw" href="order.html?nieuw=1">${icoon("plus", 16)}Nieuwe order</a>` : ""}
+    ${["verkoper", "afleverspecialist", "manager"].includes(ik.rol) ? `<a class="knop-nieuw" href="order.html?nieuw=1">${icoon("plus", 16)}Nieuwe order</a>
+      <div class="nieuw-anders"><a href="order.html?nieuw=1&amp;zonderwp=1">Zonder werkplaats</a><a href="order.html?nieuw=1&amp;soort=handel">Handel, alleen afleverformulier</a></div>` : ""}
     <nav class="zij-nav">${links.map(([h, t, ic, k, n]) => `<a href="${h}" class="${k === actief ? "actief" : ""}" ${k === actief ? 'aria-current="page"' : ""}>${icoon(ic)}<span>${t}</span>${n}</a>`).join("")}</nav>
     <div class="zij-onder">
       <div class="ik"><span class="avatar">${initialen(ik.naam)}</span><div><div class="nm">${esc(ik.naam)}</div><div class="rl">${ROLLEN[ik.rol]}</div></div></div>
@@ -249,7 +252,7 @@ function statusIcoon(soort, status, extra = "") {
    wordt ingetrokken, zodat ze niet opstapelen.
    ========================================================================== */
 
-const ROUTEERBAAR = new Set(["index.html", "taken.html", "import.html", "poetsen.html",
+const ROUTEERBAAR = new Set(["index.html", "verkoop.html", "taken.html", "import.html", "poetsen.html",
   "werkplaats.html", "behandeld.html", "dashboard.html", "premies.html"]);
 
 function paginaNaam(pad) { return pad.split("/").pop() || "index.html"; }
@@ -365,3 +368,41 @@ function _prefetchPaginas() {
 if (typeof OP_LOGIN !== "undefined" && !OP_LOGIN) {
   (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(_prefetchPaginas);
 }
+
+/* ==========================================================================
+   Datum typen (feedback Mark 2026-12-08: "moet je ook met getallen in kunnen vullen").
+   Chrome meldt een datumveld al als gewijzigd na het eerste cijfer van het jaar (0002-12-20).
+   De module reageerde daar meteen op: te vroeg, veld terug, of de fase opnieuw getekend, en
+   typen lukte nooit. Nu telt een getypte datum pas bij Tab of Enter, of als je het veld verlaat.
+   Een jaar van twee cijfers (20-12-26) wordt 2026. Kiezen in de kalender werkt als vanouds.
+   ========================================================================== */
+(() => {
+  const isDatum = el => el instanceof HTMLInputElement && el.type === "date";
+  const getypt = new WeakSet(), wacht = new WeakSet(), doorlaten = new WeakSet();
+  function vrijgeven(el) {
+    getypt.delete(el);
+    if (!wacht.has(el)) return;
+    wacht.delete(el);
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(el.value);
+    if (m && Number(m[1]) < 100) el.value = `${2000 + Number(m[1])}-${m[2]}-${m[3]}`;
+    else if (m && Number(m[1]) < 1900) { el.value = ""; toast("Die datum klopt niet. Typ hem als dag-maand-jaar, bijvoorbeeld 20-12-2026."); }
+    doorlaten.add(el);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    doorlaten.delete(el);
+  }
+  document.addEventListener("focusin", e => { if (isDatum(e.target) && !e.target.max) e.target.max = "2099-12-31"; });
+  document.addEventListener("keydown", e => {
+    if (!isDatum(e.target)) return;
+    if (/^[0-9]$/.test(e.key) || e.key === "Backspace" || e.key === "Delete" || e.key.startsWith("Arrow")) getypt.add(e.target);
+    if (e.key === "Enter") { e.preventDefault(); vrijgeven(e.target); }
+    /* Tab gaat in Chrome eerst naar het kalenderknopje binnen het veld; een complete datum telt dan al */
+    if (e.key === "Tab" && /^(19|20)\d\d-/.test(e.target.value)) vrijgeven(e.target);
+  }, true);
+  document.addEventListener("change", e => {
+    const el = e.target;
+    if (!isDatum(el) || doorlaten.has(el) || !getypt.has(el)) return;
+    e.stopImmediatePropagation();
+    wacht.add(el);
+  }, true);
+  document.addEventListener("focusout", e => { if (isDatum(e.target)) vrijgeven(e.target); }, true);
+})();

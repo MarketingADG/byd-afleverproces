@@ -48,6 +48,7 @@ function onderdelenLijst(o) {
 }
 
 function iconen(o) {
+  if (o.zonderWerkplaats) return `<span class="label">Zonder werkplaats</span>`;
   const od = onderdelenStatus(o);
   return `<button type="button" class="sico-knop" data-onderdelen="${o.id}" aria-expanded="false" aria-controls="od_${o.id}">${statusIcoon("onderdelen", od)}</button>${statusIcoon("werkplaats", werkplaatsStatus(o))}`;
 }

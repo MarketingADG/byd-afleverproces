@@ -16,7 +16,41 @@ const ROLLEN = {
   manager: "Manager"
 };
 
-const TYPES = { nieuw: "Nieuw", gebruikt: "Gebruikt", import: "Import" };
+/* Handel (feedback Mark 2026-12-08): auto verkocht aan een handelaar. Alleen het afleverformulier
+   naar VA, met afleverdatum ZSM: geen werkplaats, geen afleverdatum, geen contract. */
+const TYPES = { nieuw: "Nieuw", gebruikt: "Gebruikt", import: "Import", handel: "Handel, alleen afleverformulier" };
+const handel = o => o.type === "handel";
+
+/* Particulier of zakelijk (feedback Mark 2026-12-08). Kiest het systeem zelf uit de offerte, het
+   verkoopkanaal of een ingevulde bedrijfsnaam; de verkoper kan het omzetten. Zakelijk: bedrijfsnaam
+   verplicht, contactpersoon of berijder niet, want soms is er geen berijder. */
+const KLANTSOORTEN = { particulier: "Particulier", zakelijk: "Zakelijk" };
+function klantSoort(o) {
+  const s = o.klant?.soort;
+  if (s === "particulier" || s === "zakelijk") return s;
+  return o.zakelijk || /^zakelijk/.test(o.kanaal || "") || String(o.klant?.bedrijf || "").trim() ? "zakelijk" : "particulier";
+}
+
+/* Kenteken zoals op de plaat, met streepjes, hoe het ook is ingetypt (feedback Mark 2026-12-08).
+   Nederlandse kentekens hebben zes tekens; de streepjes staan waar letters en cijfers wisselen,
+   en een blok van vier wordt twee keer twee (XX-99-99, 99-XX-XX). Iets anders blijft zoals het is. */
+function kentekenOpmaak(k) {
+  const kaal = String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (kaal.length !== 6) return String(k || "").trim().toUpperCase();
+  const blokken = kaal.match(/[A-Z]+|[0-9]+/g);
+  if (blokken.length === 3) return blokken.join("-");
+  if (blokken.length === 2) {
+    const [a, b] = blokken;
+    if (a.length === 2 && b.length === 4) return `${a}-${b.slice(0, 2)}-${b.slice(2)}`;
+    if (a.length === 4 && b.length === 2) return `${a.slice(0, 2)}-${a.slice(2)}-${b}`;
+  }
+  return kaal;
+}
+
+/* All-season banden op de order: dan wil de werkplaats de bandenmaat weten om ze te bestellen
+   (feedback Mark 2026-12-08). De verkoper leest hem af als de auto binnen is; hij staat ook op
+   het briefje voor de voorruit. */
+function heeftAllseason(o) { return (o.accessoires || []).some(a => /all.?season|allseason|winterband/i.test(a.naam || "")); }
 
 const VOORRAAD = {
   winkel: "Eigen voorraad, op de winkel",
@@ -124,6 +158,7 @@ function puntenVoor(o, nr) {
     add(groep, { key: "aflevertijd", label: "Tijdsblok", soort: "blok", pad: "aflevertijd" });
   };
 
+  if (nr === 1 && handel(o)) return puntenHandel(o);
   if (nr === 1) {
     /* het getekende contract staat in de module, niet in CarIt (feedback Mark 2026-11-23); het gaat
        weg met de rest van de klantgegevens, 30 dagen na de aflevering */
@@ -134,6 +169,8 @@ function puntenVoor(o, nr) {
     add("Order", { key: "orderbev", label: "Orderbevestiging staat in CarIt", soort: "vink" });
     add("Order", { key: "ordernummer", label: "Ordernummer CarIt", soort: "tekst", pad: "ordernummer", hint: "Neem over uit CarIt zodra de order daar staat. Komt bewust niet uit de offertemodule" });
     add("Order", { key: "type", label: "Soort", soort: "keuze", pad: "type", opties: TYPES });
+    add("Order", { key: "zonder_wp", label: "Werkplaats overslaan", soort: "janee", pad: "zonderWerkplaats", verplicht: false,
+      hint: "Ja: geen onderdelen bestellen en geen werkplaatsklaar. Fase 2 en 4 vallen weg; na binnenkomst ga je meteen naar de aflevering" });
     if (nieuw) add("Order", { key: "voorraad", label: "Waar komt de auto vandaan", soort: "keuze", pad: "voorraad", opties: VOORRAAD });
     if (o.type === "gebruikt") add("Order", { key: "voorraad", label: "Waar komt de auto vandaan", soort: "keuze", pad: "voorraad", opties: VOORRAAD_GEBRUIKT });
     add("Order", { key: "levertijd", label: "Afgesproken levertijd", soort: "datum", pad: "levertijd", hint: "Start de levertijd-timer" });
@@ -144,9 +181,7 @@ function puntenVoor(o, nr) {
     add("Order", { key: "bnp", label: "Financiering via BNP Paribas", soort: "janee", pad: "bnp" });
     if (o.bnp) add("Order", { key: "bnp_contract", label: "BNP-contract ontvangen", soort: "vink", verplicht: false, hint: "Afvinken zodra BNP het contract stuurt; moet er zijn vóór de aflevering" });
 
-    add("Klant", { key: "k_bedrijf", label: "Bedrijfsnaam", soort: "tekst", pad: "klant.bedrijf", verplicht: false, hint: "Alleen bij een zakelijke order. Komt mee uit de offerte" });
-    add("Klant", { key: "k_aanhef", label: "Aanhef", soort: "keuze", pad: "klant.aanhef", opties: { "Dhr.": "Dhr.", "Mevr.": "Mevr.", "Fam.": "Fam." } });
-    add("Klant", { key: "k_naam", label: "Achternaam", soort: "tekst", pad: "klant.naam" });
+    klantPunten(o, add);
     add("Klant", { key: "k_postcode", label: "Postcode", soort: "tekst", pad: "klant.postcode" });
     add("Klant", { key: "k_huisnr", label: "Huisnummer", soort: "tekst", pad: "klant.huisnr" });
     add("Klant", { key: "k_email", label: "E-mail", soort: "tekst", pad: "klant.email" });
@@ -165,7 +200,7 @@ function puntenVoor(o, nr) {
       add("Auto", { key: "chassis", label: "Auto uit de importlijst", soort: "importkeuze", pad: "auto.chassis", hint: "Kenteken en binnenmelding lopen via de importlijst" });
     } else if (o.type === "gebruikt") {
       /* een occasion heeft al een kenteken; dat komt uit de offerte en hoeft in fase 3 niet opnieuw (feedback Mark) */
-      add("Auto", { key: "kenteken", label: "Kenteken", soort: "tekst", pad: "auto.kenteken", hint: "Komt mee uit de offerte" });
+      add("Auto", { key: "kenteken", label: "Kenteken", soort: "tekst", pad: "auto.kenteken", kenteken: true, hint: "Komt mee uit de offerte" });
       add("Auto", { key: "chassis", label: "Chassisnummer", soort: "tekst", pad: "auto.chassis", verplicht: false });
     } else {
       add("Auto", { key: "chassis", label: "Chassisnummer of kenteken", soort: "tekst", pad: "auto.chassis" });
@@ -179,7 +214,13 @@ function puntenVoor(o, nr) {
       add("Auto", { key: "binnen", label: "Auto binnen gemeld", soort: "actie", knop: "Auto is binnen", hint: "Staat al op de vestiging, dus meteen binnen melden" });
     }
     /* de verkoper ziet welke accessoires er uit de offerte zijn meegekomen (feedback Mark) */
-    add("Auto", { key: "accessoires", label: "Accessoires", soort: "lijst", alleenLezen: true, verplicht: false, hint: "Uit de offerte. De serviceadviseur controleert ze in fase 2 tegen de orderbevestiging uit CarIt." });
+    /* de verkoper kan ze in fase 1 aanvullen (feedback Mark 2026-12-08), tot de werkplaats ze heeft
+       gecontroleerd; daarna gaat iets erbij via Toevoegingen */
+    const accVast = !!o.vink?.w_gecontroleerd || fase1Vergrendeld(o);
+    add("Auto", { key: "accessoires", label: "Accessoires", soort: "lijst", alleenLezen: accVast, verplicht: false,
+      hint: accVast ? "De werkplaats heeft ze gecontroleerd. Komt er iets bij, gebruik dan Toevoegingen rechts." : "Uit de offerte; vul aan wat de klant erbij neemt. De serviceadviseur controleert ze in fase 2 tegen de orderbevestiging uit CarIt." });
+    if (heeftAllseason(o) && o.voorraad === "winkel") add("Auto", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden", verplicht: false,
+      hint: "All-season banden op de order. Lees de maat af van de band, bijvoorbeeld 225/50 R18. Komt op het briefje en bij de werkplaats" });
 
     if (nieuw) {
       add("Premie en deal", { key: "premie", label: "Premie", soort: "premiekeuze", pad: "premie.id", verplicht: false });
@@ -193,12 +234,13 @@ function puntenVoor(o, nr) {
     if (nieuw && o.heeftDeal) {
       add("Premie en deal", { key: "deal_oms", label: "Omschrijving deal", soort: "tekst", pad: "deal.omschrijving" });
       add("Premie en deal", { key: "deal_bedrag", label: "Bedrag deal", soort: "getal", pad: "deal.bedrag", eenheid: "€" });
-      add("Premie en deal", { key: "deal_code", label: "Dealcode", soort: "tekst", pad: "deal.code" });
+      add("Premie en deal", { key: "deal_code", label: "BYD-code van de deal", soort: "tekst", pad: "deal.code", hint: "Bijvoorbeeld DB_2026051. Komt als BYD-premiecode in het afleverformulier" });
+      add("Premie en deal", { key: "deal_toegezegd", label: "Wie heeft de deal toegezegd", soort: "tekst", pad: "deal.toegezegd", hint: "Komt in het afleverformulier voor VA" });
     }
 
     add("Inruil", { key: "inruil", label: "Inruil", soort: "janee", pad: "heeftInruil" });
     if (o.heeftInruil) {
-      add("Inruil", { key: "i_kenteken", label: "Kenteken inruil", soort: "tekst", pad: "inruil.kenteken" });
+      add("Inruil", { key: "i_kenteken", label: "Kenteken inruil", soort: "tekst", pad: "inruil.kenteken", kenteken: true });
       /* bewust leeg bij binnenkomst: de boekwaarde is vaak lager dan de inruilprijs uit de offerte (feedback Mark 2026-11-23) */
       const offerteWaarde = typeof o.inruil?.offerteWaarde === "number" ? `Inruilprijs in de offerte: € ${o.inruil.offerteWaarde.toLocaleString("nl-NL")}. ` : "";
       add("Inruil", { key: "i_boekwaarde", label: "Boekwaarde", soort: "getal", pad: "inruil.boekwaarde", eenheid: "€", hint: `${offerteWaarde}De boekwaarde is vaak lager dan de inruilprijs, bijvoorbeeld door premies. Vul de echte boekwaarde in` });
@@ -221,10 +263,12 @@ function puntenVoor(o, nr) {
   if (nr === 3) {
     afspraak("Ontvangst");
     add("Ontvangst", { key: "binnen", label: "Auto binnen gemeld", soort: "actie", knop: "Auto is binnen" });
+    if (heeftAllseason(o)) add("Ontvangst", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden",
+      hint: "All-season banden op de order: lees de maat af van de band (bijvoorbeeld 225/50 R18), dan hoeft de werkplaats de auto niet op te zoeken. Komt op het briefje" });
     if (o.type === "nieuw") {
       add("Kenteken", { key: "kent_aangevraagd", label: "Kenteken aangevraagd", soort: "actie", knop: "Kenteken aangevraagd" });
       const reg = premieRegistratie(o);
-      add("Kenteken", { key: "kenteken", label: "Kenteken", soort: "tekst", pad: "auto.kenteken", hint: [
+      add("Kenteken", { key: "kenteken", label: "Kenteken", soort: "tekst", pad: "auto.kenteken", kenteken: true, hint: [
         reg && `${o.premie.soort}: kenteken uiterlijk ${datumKortP(reg)} op naam, anders vervalt de premie`,
         heeftTrekhaak(o) && "Trekhaak op de order: zodra het kenteken er staat, krijgt de serviceadviseur de taak om de witte kentekenplaat te bestellen"
       ].filter(Boolean).join(". ") });
@@ -238,6 +282,7 @@ function puntenVoor(o, nr) {
     add("Afspraak met klant", { key: "verzekering", label: "Verzekering besproken", soort: "janee", pad: "verzekering", hint: "Alles onder één dak, originele onderdelen, BYD-monteurs" });
     /* gaan mee in het afleverformulier naar VA (feedback Mark 2026-11-23) */
     add("Administratie", { key: "km", label: "Actuele kilometerstand", soort: "getal", pad: "auto.km", eenheid: "km", hint: "Komt in het afleverformulier voor VA" });
+    add("Administratie", { key: "km_jaar", label: "Aantal km per jaar", soort: "getal", pad: "km_per_jaar", eenheid: "km", verplicht: false, hint: "Bij lease of financiering. Komt in het afleverformulier als het is ingevuld" });
     if (zakelijkeLease(o)) add("Administratie", { key: "factuur_naar_info", label: "E-mailadres voor de factuur", soort: "info", verplicht: false, tekst: "Zakelijke lease: in het afleverformulier voor VA staat altijd het e-mailadres van de verkoper." });
     else {
       add("Administratie", { key: "factuur_naar", label: "E-mailadres voor de factuur", soort: "keuze", pad: "factuur_naar", opties: FACTUUR_NAAR, verplicht: false, hint: `Komt in het afleverformulier; VA stuurt de factuur. Leeg laten is het e-mailadres van de klant${o.klant?.email ? `: ${o.klant.email}` : ", maar dat staat nog niet in fase 1"}` });
@@ -280,7 +325,7 @@ function puntenVoor(o, nr) {
 function puntKlaar(o, punt) {
   /* na 30 dagen zijn de klantgegevens gewist; dat heropent fase 1 niet */
   if (o.gewist && punt.pad?.startsWith("klant.")) return true;
-  if (punt.soort === "info" || punt.soort === "lijst" || punt.soort === "regels") return true;
+  if (punt.soort === "info" || punt.soort === "lijst" || punt.soort === "regels" || punt.soort === "klantsoort") return true;
   if (punt.soort === "vink" || punt.soort === "actie" || punt.soort === "upload") return !!o.vink?.[punt.key];
   if (punt.soort === "janee") return typeof lees(o, punt.pad) === "boolean";
   if (punt.soort === "onderdelen") return (o.accessoires || []).every(a => a.besteld && a.verwacht);
@@ -299,10 +344,17 @@ function openPunten(o, nr) { return puntenVoor(o, nr).filter(p => p.verplicht &&
    kenteken. Aflevering (5) start na WP-klaar; "Aflevering afgerond" kan pas als 3 groen is.
    5.1 (OTT) start na fase 3. */
 function vereist(o, nr) {
+  if (nr === 5 && o.zonderWerkplaats) return o.ott ? [1, "ott"] : [1];
   return { 1: [], 2: [1], 3: [1], 4: [2], ott: [3], 5: o.ott ? [4, "ott"] : [4] }[nr];
 }
 
-function faseVanToepassing(o, nr) { return nr !== "ott" || !!o.ott; }
+/* Werkplaats overslaan (feedback Mark 2026-12-08): fase 2 en 4 vallen weg. Handel: alleen fase 1. */
+function faseVanToepassing(o, nr) {
+  if (handel(o)) return nr === 1;
+  if (nr === "ott") return !!o.ott;
+  if (o.zonderWerkplaats && (nr === 2 || nr === 4)) return false;
+  return true;
+}
 
 /* Kleur van één fase: grijs, oranje, rood of groen. */
 function faseStatus(o, nr) {
@@ -312,6 +364,7 @@ function faseStatus(o, nr) {
   const vorigeGroen = vereist(o, nr).every(v => ["groen", "nvt"].includes(faseStatus(o, v)));
   if (!vorigeGroen) return "grijs";
   if (nr === 4 && !o.vink?.binnen) return "grijs";
+  if (nr === 5 && o.zonderWerkplaats && !o.vink?.binnen) return "grijs";
   /* een fase die een manager heeft heropend, telt als lopend tot de eigenaar hem opnieuw afrondt */
   if (!o.heropend?.[nr] && openPunten(o, nr).length === 0) return "groen";
   return faseTeLaat(o, nr) ? "rood" : "oranje";
@@ -330,6 +383,7 @@ function waaromOpSlot(o, nr) {
   if (nr === "ott") r.push("Fase 3 is nog niet rond: auto binnen, kenteken en afspraak met de klant.");
   if (nr === 5) {
     if (!o.vink?.binnen) r.push("De auto is nog niet binnen.");
+    else if (o.zonderWerkplaats) { /* geen werkplaats om op te wachten */ }
     else if (open(4)) {
       /* benoem wat er in de werkplaats nog openstaat, anders snapt niemand waarom dit op slot zit */
       const open4 = openPunten(o, 4).map(p => p.label.toLowerCase());
@@ -387,9 +441,10 @@ function waaromTeLaat(o, nr) {
 
 /* In welke kolom staat de kaart: de vroegste fase die nog niet groen is. */
 function huidigeFase(o) {
-  if (o.vink?.afgeleverd && faseStatus(o, 5) === "groen") return "klaar";
-  for (const f of BORD_FASES) { const s = faseStatus(o, f.nr); if (s === "oranje" || s === "rood") return f.nr; }
-  for (const f of BORD_FASES) if (faseStatus(o, f.nr) !== "groen") return f.nr;
+  const fases = BORD_FASES.filter(f => faseVanToepassing(o, f.nr));
+  if (o.vink?.afgeleverd && faseStatus(o, fases[fases.length - 1].nr) === "groen") return "klaar";
+  for (const f of fases) { const s = faseStatus(o, f.nr); if (s === "oranje" || s === "rood") return f.nr; }
+  for (const f of fases) if (faseStatus(o, f.nr) !== "groen") return f.nr;
   return "klaar";
 }
 
@@ -482,7 +537,7 @@ function verkoopDelen(o) {
   const d = [
     { nr: 1, label: "Kenteken toevoegen", klaar: !!o.auto?.kenteken, open: kentekenTaakOpen(o) },
     { nr: 2, label: "Afleverdatum bevestigen, factuur aanvragen", klaar: !!v.factuur, open: !!o.auto?.kenteken },
-    { nr: 3, label: "Auto volladen", klaar: volGeladen(o), open: !!v.wp_klaar && o.geladen === "nee" },
+    { nr: 3, label: "Auto volladen", klaar: volGeladen(o), open: o.zonderWerkplaats ? !!v.binnen : !!v.wp_klaar && o.geladen === "nee" },
     { nr: 4, label: "In de poetsapp zetten", klaar: !!v.poetsapp || !!o.poets?.datum, open: volGeladen(o) && faseStatus(o, 5) !== "grijs" },
     { nr: 5, label: "Gepoetst in de showroom", klaar: !!v.showroom, open: !!v.poetsapp || !!o.poets?.datum }
   ];
@@ -531,7 +586,7 @@ const VERKOOP_DAGEN = 2;
 function vroegsteAflevering(o) {
   const vandaagIso = naarIso(vandaag());
   const binnen = o.vink?.binnen?.op?.slice(0, 10) || vandaagIso;
-  const naWerkplaats = plusWerkdagen(binnen, (typeof wpDagen === "function" ? wpDagen() : 6) + VERKOOP_DAGEN);
+  const naWerkplaats = plusWerkdagen(binnen, (o.zonderWerkplaats ? 0 : typeof wpDagen === "function" ? wpDagen() : 6) + VERKOOP_DAGEN);
   /* is de auto al lang binnen, dan heeft de verkoop nog altijd 2 werkdagen vanaf vandaag */
   const naVerkoop = plusWerkdagen(vandaagIso, VERKOOP_DAGEN);
   return naWerkplaats > naVerkoop ? naWerkplaats : naVerkoop;
@@ -544,26 +599,25 @@ function datumTeVroeg(o, datum) {
 }
 function vervroegingOpen(o) { return o.vervroeging?.status === "open"; }
 
-/* Het afleverformulier zoals VA hem krijgt: kolom A en B van het werkblad, rij 1 tot en met
-   44. Dezelfde lijst staat in de edge function aflever-mail (wip/m365/edge-mail/index.ts);
-   wijzig ze altijd samen. Hier alleen om het formulier vóór het versturen te laten zien. */
-function premieRegels(o, euro) {
-  const r = { inruil: "", retail: "", voorraad: "", strijdfonds: "", fleet: "", ap: "", aanvullend: "", dropp: "" };
+/* Het afleverformulier zoals VA hem krijgt, in de opzet van Mark (2026-12-08): rij 2 en de
+   lege tussenrijen zijn weg, en er staat alleen in wat voor deze order geldt. Nieuw: met
+   kenteken en BYD-premie; gebruikt, import en handel zonder premie. Inruil alleen bij een
+   inruil. Dezelfde regels staan in de edge function aflever-mail (wip/m365/edge-mail/index.ts);
+   wijzig ze altijd samen. Een rij met waarde null is een kopregel. */
+function premieVoorFormulier(o, euro) {
+  const delen = [];
   const p = o.premie;
-  if (p && p.id !== "geen" && typeof p.bedrag === "number") {
-    const s = String(p.soort || "").toLowerCase();
-    const rij = s.includes("inruil") ? "inruil" : s.includes("retail") ? "retail" : s.includes("voorraad") ? "voorraad"
-      : s.includes("strijd") ? "strijdfonds" : s.includes("fleet") ? "fleet" : "";
-    if (rij) r[rij] = euro(p.bedrag); else r.aanvullend = `${euro(p.bedrag)} ${p.soort || "premie"}`;
-    if (p.code) r.ap = String(p.code);
-  }
-  if (o.heeftDeal && o.deal && typeof o.deal.bedrag === "number") {
-    const t = `${euro(o.deal.bedrag)} ${o.deal.omschrijving || "speciale deal"}`;
-    r.aanvullend = r.aanvullend ? `${r.aanvullend} + ${t}` : t;
-    if (o.deal.code) r.dropp = String(o.deal.code);
-  }
-  return r;
+  if (p && p.id !== "geen" && typeof p.bedrag === "number") delen.push({ bedrag: p.bedrag, soort: p.soort || "premie", code: p.code });
+  if (o.heeftDeal && o.deal && typeof o.deal.bedrag === "number") delen.push({ bedrag: o.deal.bedrag, soort: "speciale deal", code: o.deal.code });
+  if (!delen.length) return { code: "", bedrag: "" };
+  const totaal = Math.round(delen.reduce((t, d) => t + d.bedrag, 0) * 100) / 100;
+  return {
+    code: delen.map(d => d.code).filter(Boolean).map(String).join(" + "),
+    bedrag: `${euro(totaal)} (${delen.map(d => delen.length > 1 ? `${euro(d.bedrag)} ${eersteKleinP(d.soort)}` : eersteKleinP(d.soort)).join(" + ")})`
+  };
 }
+function eersteKleinP(t) { t = String(t || ""); return !t ? "" : /^[A-Z]{2}/.test(t) ? t : t[0].toLowerCase() + t.slice(1); }
+
 /* verkoperMail: in het voorbeeld in de browser alleen een omschrijving; de edge function vult het echte adres in */
 function factuurMail(o, verkoperMail) {
   const naar = factuurNaar(o);
@@ -574,20 +628,31 @@ function factuurMail(o, verkoperMail) {
 function afleverRijen(o, verkoperMail = `e-mailadres van ${o.verkoper}`) {
   const euro = n => typeof n === "number" && isFinite(n) ? "€ " + n.toLocaleString("nl-NL", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }) : "";
   const nl = iso => iso ? iso.split("-").reverse().join("-") : "";
-  const r = (a, b = "") => [a, b], w = ["", ""];
-  const pr = premieRegels(o, euro);
-  const km = typeof o.auto?.km === "number" ? `${o.auto.km.toLocaleString("nl-NL")} km` : "";
-  return [r("Afleverformulier"), r("Minimaal 6 werkdagen vóór aflevering indienen bij V.A."), w,
-    r("Ordernummer", o.ordernummer || ""), w, r("Klantnaam", klantNaam(o)), w, r("Afleverdatum", nl(o.afleverdatum)), w,
-    r("Actuele km-stand", km), w, r("VAN IMPORTEUR TE ONTVANGEN BEDRAGEN:"),
-    r("Inruilpremie excl. dealerbijdrage (incl. BTW)", pr.inruil),
-    r("Retailpremie (incl. BTW)", pr.retail), r("Voorraadpremie (incl. BTW)", pr.voorraad), r("Strijdfonds (incl. BTW)", pr.strijdfonds), r("Fleetondersteuning (incl. BTW)", pr.fleet),
-    r("              - AP-code:", pr.ap), r("Aanvullende toezeggingen (incl. BTW)", pr.aanvullend), r("              - DROPP-ticket:", pr.dropp), w,
-    r("Boekwaarde inruiler (bij gebruikt of via CC) incl. BTW", euro(o.inruil?.boekwaarde)), w,
-    r("Gegevens inruiler ingevuld", o.heeftInruil ? "Ja" : "N.V.T."), w, r("Toe te betalen bedrag incl. BTW", euro(o.te_betalen)), w,
-    r("Aanbetaling financiering / PL indien van toepassing"), w, r("Aantal km per jaar"), w, r("NAWTE-gegevens gecontroleerd", "Ja"), w,
-    r("Klant overdragen"), w, r("Centraal Bestelorder", "Nee"), w, r("E-mailadres tbv factuur", factuurMail(o, verkoperMail)), w,
-    r("E-mailadres tbv mobiliteitspas"), w, r("Onderstaande in te vullen door Centrale Administratie"), w, r("Kenteken", o.auto?.kenteken || "")];
+  const nieuw = o.type === "nieuw";
+  const r = [], rij = (a, b) => r.push([a, b ?? ""]), kop = a => r.push([a, null]);
+  kop("Afleverformulier");
+  rij("Bedrijfsnaam-klantnaam", klantNaam(o));
+  rij("Ordernummer CarIt", o.ordernummer || "");
+  rij("Afleverdatum", handel(o) ? "ZSM" : nl(o.afleverdatum));
+  rij("Actuele km-stand", typeof o.auto?.km === "number" ? `${o.auto.km.toLocaleString("nl-NL")} km` : "");
+  if (nieuw || o.auto?.kenteken) rij("Kenteken", o.auto?.kenteken || "");
+  if (nieuw) {
+    const pr = premieVoorFormulier(o, euro);
+    if (o.heeftDeal) rij("Speciale deal toegezegd door", o.deal?.toegezegd || "");
+    if (pr.code) rij("BYD premiecode", pr.code);
+    if (pr.bedrag) rij("BYD te ontvangen premiebedrag incl. btw, excl. dealerbijdrage", pr.bedrag);
+  }
+  if (o.heeftInruil) {
+    kop("Bij inruil");
+    if (o.inruil?.kenteken) rij("Kenteken inruilauto", o.inruil.kenteken);
+    rij("Boekwaarde inruilauto incl. btw", euro(o.inruil?.boekwaarde));
+  }
+  kop("Algemeen");
+  if (typeof o.km_per_jaar === "number") rij("Aantal km per jaar", `${o.km_per_jaar.toLocaleString("nl-NL")} km`);
+  rij("Toe te betalen bedrag incl. btw", euro(o.te_betalen));
+  rij("E-mailadres tbv factuur", factuurMail(o, verkoperMail));
+  rij("Verkoper", o.verkoper || "");
+  return r;
 }
 
 /* Klantgegevens gaan 30 dagen na aflevering weg. */
@@ -601,9 +666,57 @@ function teZienInPoetsplanning(o) { return !o.concept && !o.vink?.afgeleverd && 
 function klantNaam(o) {
   if (o.gewist) return "Klantgegevens gewist";
   const k = o.klant || {};
-  /* zakelijke order: de bedrijfsnaam voorop (feedback Mark 2026-11-25). Dezelfde regel staat in
-     de edge function aflever-mail. */
-  return [String(k.bedrijf || "").trim(), [k.aanhef, k.naam].filter(Boolean).join(" ")].filter(Boolean).join(", ") || "Nieuwe klant";
+  /* particulier: aanhef, voorletters of voornaam, achternaam. Zakelijk: de bedrijfsnaam zonder
+     aanhef, en de contactpersoon tussen haakjes als die er is (feedback Mark 2026-11-25 en
+     2026-12-08). Dezelfde regel staat in de edge function aflever-mail. */
+  const naam = [k.voornaam, k.naam].map(x => String(x || "").trim()).filter(Boolean).join(" ");
+  const persoon = naam ? [String(k.aanhef || "").trim(), naam].filter(Boolean).join(" ") : "";
+  const bedrijf = String(k.bedrijf || "").trim();
+  if (klantSoort(o) === "zakelijk" && bedrijf) return persoon ? `${bedrijf} (${persoon})` : bedrijf;
+  return persoon || bedrijf || "Nieuwe klant";
+}
+
+/* De klantvelden van fase 1: eerst particulier of zakelijk, dan de velden die daarbij horen. */
+function klantPunten(o, add) {
+  add("Klant", { key: "k_soort", label: "Particulier of zakelijk", soort: "klantsoort", verplicht: false });
+  const aanhef = { "Dhr.": "Dhr.", "Mevr.": "Mevr.", "Fam.": "Fam." };
+  if (klantSoort(o) === "zakelijk") {
+    add("Klant", { key: "k_bedrijf", label: "Bedrijfsnaam", soort: "tekst", pad: "klant.bedrijf" });
+    add("Klant", { key: "k_aanhef", label: "Aanhef contactpersoon of berijder", soort: "keuze", pad: "klant.aanhef", opties: aanhef, verplicht: false });
+    add("Klant", { key: "k_voornaam", label: "Voorletters of voornaam contactpersoon", soort: "tekst", pad: "klant.voornaam", verplicht: false });
+    add("Klant", { key: "k_naam", label: "Achternaam contactpersoon of berijder", soort: "tekst", pad: "klant.naam", verplicht: false, hint: "Niet verplicht: soms verkoop je aan een bedrijf zonder berijder" });
+  } else {
+    add("Klant", { key: "k_aanhef", label: "Aanhef", soort: "keuze", pad: "klant.aanhef", opties: aanhef });
+    add("Klant", { key: "k_voornaam", label: "Voorletters of voornaam", soort: "tekst", pad: "klant.voornaam", verplicht: false });
+    add("Klant", { key: "k_naam", label: "Achternaam", soort: "tekst", pad: "klant.naam" });
+  }
+}
+
+/* Handel: alleen wat VA nodig heeft voor de factuur, en dan het afleverformulier met afleverdatum
+   ZSM. Geen contract, geen afleverdatum, geen werkplaats (feedback Mark 2026-12-08). */
+function puntenHandel(o) {
+  const p = [];
+  const add = (groep, punt) => p.push({ groep, verplicht: true, ...punt });
+  add("Order", { key: "verkoper", label: "Verkoper", soort: "keuze", pad: "verkoper", opties: Object.fromEntries(verkoopNamen(o).map(n => [n, n])) });
+  add("Order", { key: "type", label: "Soort", soort: "keuze", pad: "type", opties: TYPES });
+  add("Order", { key: "ordernummer", label: "Ordernummer CarIt", soort: "tekst", pad: "ordernummer", hint: "Neem over uit CarIt" });
+  klantPunten(o, add);
+  add("Klant", { key: "k_email", label: "E-mail", soort: "tekst", pad: "klant.email", verplicht: false, hint: "Voor de factuur, tenzij je hieronder een ander adres kiest" });
+  add("Auto", { key: "model", label: "Merk en model", soort: "tekst", pad: "auto.model" });
+  add("Auto", { key: "kenteken", label: "Kenteken", soort: "tekst", pad: "auto.kenteken", kenteken: true, verplicht: false });
+  add("Auto", { key: "chassis", label: "Chassisnummer", soort: "tekst", pad: "auto.chassis", verplicht: false });
+  add("Auto", { key: "km", label: "Actuele kilometerstand", soort: "getal", pad: "auto.km", eenheid: "km" });
+  add("Inruil", { key: "inruil", label: "Inruil", soort: "janee", pad: "heeftInruil" });
+  if (o.heeftInruil) {
+    add("Inruil", { key: "i_kenteken", label: "Kenteken inruil", soort: "tekst", pad: "inruil.kenteken", kenteken: true });
+    add("Inruil", { key: "i_boekwaarde", label: "Boekwaarde", soort: "getal", pad: "inruil.boekwaarde", eenheid: "€" });
+  }
+  add("Factuur", { key: "te_betalen", label: "Totaal toe te betalen bedrag incl. btw", soort: "getal", pad: "te_betalen", eenheid: "€" });
+  add("Factuur", { key: "factuur_naar", label: "E-mailadres voor de factuur", soort: "keuze", pad: "factuur_naar", opties: { klant: FACTUUR_NAAR.klant, ander: FACTUUR_NAAR.ander }, verplicht: false, hint: "Leeg laten is het e-mailadres van de klant" });
+  if (o.factuur_naar === "ander") add("Factuur", { key: "factuur_email", label: "Ander e-mailadres voor de factuur", soort: "tekst", pad: "klant.factuur_email" });
+  add("Factuur", { key: "factuur", label: "Afleverformulier naar VA", soort: "actie", knop: "Afleverformulier versturen",
+    hint: "Afleverdatum ZSM: VA factureert zo snel mogelijk. Daarna is de order klaar" });
+  return p;
 }
 
 /* ---------- wie verkoopt er (feedback Mark 2026-11-25) ----------
@@ -629,7 +742,7 @@ function verkopersMetOrders(orders) {
    afgerond op hele euro's, in de order terecht. De administratie heeft het bedrag inclusief
    btw nodig. Orders van daarvoor vragen daarom een controle voordat de factuur wordt
    aangevraagd; nieuwe orders krijgen het bedrag inclusief btw uit de offertemodule. */
-function zakelijk(o) { return !!o.zakelijk || /^zakelijk/.test(o.kanaal || "") || !!String(o.klant?.bedrijf || "").trim(); }
+function zakelijk(o) { return !!o.zakelijk || klantSoort(o) === "zakelijk"; }
 function btwControleNodig(o) {
   return (o.bron === "offertemodule" || !!o.btw_onzeker) && !o.te_betalen_incl && zakelijk(o) && typeof o.te_betalen === "number";
 }
@@ -669,3 +782,22 @@ function toevoegingProbleem(o) {
    Zodra er een onderdeel besteld is, kan de verkoper fase 1 niet meer wijzigen; de
    manager kan dat wel. */
 function fase1Vergrendeld(o) { return (o.accessoires || []).some(a => a.besteld); }
+
+/* ---------- kentekenmail van Kirpestein (feedback Mark 2026-12-08) ----------
+   Een paar dagen na de aanvraag mailt kentekens@kirpestein.nl kenteken, chassisnummer,
+   tenaamstellingscodes, type en dealer. Uit de tekst van die mail halen we per chassisnummer
+   het kenteken dat er het dichtst bij staat. Werkt ook als er meer auto's in één mail staan. */
+function kentekenMailLezen(tekst) {
+  const t = String(tekst || "").toUpperCase();
+  const vins = [...t.matchAll(/\b[A-HJ-NPR-Z0-9]{17}\b/g)].filter(m => /[A-Z]/.test(m[0]) && /\d/.test(m[0]));
+  const kentekens = [...t.matchAll(/\b[A-Z0-9]{1,3}-[A-Z0-9]{1,3}-[A-Z0-9]{1,3}\b/g)]
+    .filter(m => m[0].replace(/-/g, "").length === 6 && /[A-Z]/.test(m[0]) && /\d/.test(m[0]))
+    .map(m => ({ k: m[0], i: m.index }));
+  /* zonder streepjes alleen direct achter het woord kenteken */
+  for (const m of t.matchAll(/KENTEKEN\s*:?\s*([A-Z0-9]{6})\b/g)) kentekens.push({ k: kentekenOpmaak(m[1]), i: m.index });
+  const gezien = new Set();
+  return vins.filter(v => !gezien.has(v[0]) && gezien.add(v[0])).map(v => {
+    const dichtst = kentekens.slice().sort((a, b) => Math.abs(a.i - v.index) - Math.abs(b.i - v.index))[0];
+    return { chassis: v[0], kenteken: dichtst ? kentekenOpmaak(dichtst.k) : "" };
+  });
+}

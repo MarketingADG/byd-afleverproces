@@ -171,6 +171,31 @@ opDocument("click", e => {
   teken();
 });
 
+/* kentekenmail van Kirpestein: plakken, op chassisnummer koppelen, kenteken invullen */
+const kirp = document.getElementById("kirpestein");
+if (kirp && ["verkoper", "afleverspecialist", "manager"].includes(ik.rol)) {
+  kirp.hidden = false;
+  document.getElementById("kirp_verwerken").addEventListener("click", () => {
+    const gevonden = kentekenMailLezen(document.getElementById("kirp_tekst").value);
+    const uit = document.getElementById("kirp_uitkomst");
+    if (!gevonden.length) { uit.innerHTML = `<p class="meta rood">Geen chassisnummer gevonden. Plak de hele tekst van de mail.</p>`; return; }
+    const regels = gevonden.map(({ chassis, kenteken }) => {
+      const o = orders.find(x => (x.auto.chassis || "").toUpperCase() === chassis);
+      if (!o) return `${chassis}: geen order met dit chassisnummer.`;
+      if (!kenteken) return `${klantNaam(o)}: geen kenteken gevonden in de mail.`;
+      if (o.auto.kenteken === kenteken) return `${klantNaam(o)}: had ${kenteken} al.`;
+      const oud = o.auto.kenteken;
+      o.auto.kenteken = kenteken;
+      o.log.push({ op: nu(), door: ik.naam, wat: `Kenteken ${kenteken} uit de mail van Kirpestein${oud ? ` (was ${oud})` : ""}` });
+      return `${klantNaam(o)}: kenteken ${kenteken} ingevuld.`;
+    });
+    bewaar(orders);
+    uit.innerHTML = `<ul class="lijstje">${regels.map(r => `<li><span>${esc(r)}</span></li>`).join("")}</ul>`;
+    document.getElementById("kirp_tekst").value = "";
+    teken();
+  });
+}
+
 kies.addEventListener("input", teken);
 teken();
 

@@ -14,7 +14,8 @@ let openId = null;
 
 const WP_STATUS_TEKST = { rood: "Nog niet ingepland", oranje: "Ingepland", groen: "WP-klaar" };
 const KORT = { w_gecontroleerd: "accessoires invoeren", onderdelen: "bestellen", werkorder: "werkordernummer" };
-const lopendeOrders = () => orders.filter(o => !o.concept && huidigeFase(o) !== "klaar");
+/* zonder werkplaats of handel: niets voor de werkplaats (feedback Mark 2026-12-08) */
+const lopendeOrders = () => orders.filter(o => !o.concept && huidigeFase(o) !== "klaar" && !o.zonderWerkplaats && o.type !== "handel");
 const om = o => o.aflevertijd ? `, ${o.aflevertijd.replace(":", ".")}` : "";
 
 function maandag(verschil) {

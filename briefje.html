@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://vvdtotcxjjeydnowzksf.supabase.co https://opendata.rdw.nl; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <title>Briefje voorruit · Afleverproces BYD Groningen</title>
-<link rel="stylesheet" href="css/huisstijl.css?v=20261125b">
+<link rel="stylesheet" href="css/huisstijl.css?v=20261209a">
 <style>
   /* A4 liggend (feedback Mark 2026-11-25; was A5). Zelfde opmaak, alle maten 1,414 keer zo groot. */
   @page { size: A4 landscape; margin: 0; }
@@ -26,6 +26,9 @@
   .tijd { font-size: 31pt; font-weight: 700; margin-top: 4mm; }
   .klant { font-size: 42pt; font-weight: 800; margin-top: 10mm; line-height: 1.1; }
   .auto { font-size: 21pt; font-weight: 600; margin-top: 3mm; }
+  /* bandenmaat bij all-season banden (feedback Mark 2026-12-08); leeg = met de hand invullen */
+  .onder.drie { grid-template-columns: .7fr 1.6fr 1.1fr; }
+  .onder .w.banden { min-height: 12mm; border-bottom: 1.4px solid #000; }
   .onder { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8.5mm; border-top: 1.4px solid #000; padding-top: 7mm; }
   .onder .lbl { font-size: 15.5pt; font-weight: 600; }
   .onder .w { font-size: 28pt; font-weight: 800; margin-top: 1.5mm; }
@@ -36,9 +39,9 @@
 <body>
 <div class="knoppen"><button type="button" id="printen">Printen op A4</button></div>
 <div id="vel"></div>
-<script src="js/proces.js?v=20261125b"></script>
-<script src="js/sessie.js?v=20261125b"></script>
-<script src="js/ui.js?v=20261125b"></script>
-<script data-start="js/briefje.js?v=20261125b"></script>
+<script src="js/proces.js?v=20261209a"></script>
+<script src="js/sessie.js?v=20261209a"></script>
+<script src="js/ui.js?v=20261209a"></script>
+<script data-start="js/briefje.js?v=20261209a"></script>
 </body>
 </html>

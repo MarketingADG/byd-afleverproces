@@ -14,9 +14,10 @@ document.getElementById("vel").outerHTML = o ? `
     </div>
     <div class="klant">${esc(klantNaam(o))}</div>
     <div class="auto">${esc(autoNaam(o))}${o.auto.kenteken ? " · " + esc(o.auto.kenteken) : ""}</div>
-    <div class="onder">
+    <div class="onder ${heeftAllseason(o) ? "drie" : ""}">
       <div><div class="lbl">Mastercare</div><div class="w ${o.mastercare ? "mc" : ""}">${o.mastercare ? "Ja" : "Nee"}</div></div>
       <div><div class="lbl">Verkoper</div><div class="w">${esc(o.verkoper)}</div></div>
+      ${heeftAllseason(o) ? `<div><div class="lbl">Bandenmaat all-season</div><div class="w banden">${esc(o.auto.banden || "")}</div></div>` : ""}
     </div>
   </div>` : `<p style="text-align:center">Order niet gevonden.</p>`;
 

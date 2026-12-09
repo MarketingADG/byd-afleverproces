@@ -17,8 +17,11 @@ if (params.get("nieuw") && VERKOOP_ROLLEN.includes(ik.rol)) {
      eigen naam (was: de eerste verkoper van de lijst) en wordt nog niet opgeslagen: dat gebeurt
      pas met "Opslaan als concept" of "Opslaan" (feedback Mark 2026-11-25). */
   const nummer = `N${Date.now()}`;
+  /* handel (alleen afleverformulier) en zonder werkplaats hebben een eigen ingang in het menu (feedback Mark 2026-12-08) */
+  const alsHandel = params.get("soort") === "handel";
   orders.push({
-    id: nummer, ordernummer: "", type: "nieuw", voorraad: "winkel", verkoper: ik.naam, aangemaakt: nu(), concept: true,
+    id: nummer, ordernummer: "", type: alsHandel ? "handel" : "nieuw", voorraad: alsHandel ? null : "winkel", verkoper: ik.naam, aangemaakt: nu(), concept: true,
+    ...(params.get("zonderwp") && !alsHandel ? { zonderWerkplaats: true } : {}),
     klant: {}, auto: {}, accessoires: [], vink: {}, contact: [], opmerkingen: [],
     log: [{ op: nu(), door: ik.naam, wat: "Order aangemaakt" }]
   });
@@ -137,6 +140,16 @@ function puntHtml(p, mag) {
         : `<span class="waarde">${esc(waardeTekst(p, w))}</span>`;
       break;
     }
+    case "klantsoort": {
+      const w = klantSoort(o);
+      labelFor = false;
+      meta = o.klant?.soort ? "" : "Gekozen op basis van de offerte, het verkoopkanaal of de bedrijfsnaam. Klopt het niet, zet het dan om.";
+      ctl = mag
+        ? `<div class="janee" role="group" aria-labelledby="l_${p.key}">${Object.entries(KLANTSOORTEN).map(([k, t]) =>
+          `<button type="button" id="${id}_${k}" data-klantsoort="${k}" class="${w === k ? "aan" : ""}" aria-pressed="${w === k}">${t}</button>`).join("")}</div>`
+        : `<span class="waarde">${KLANTSOORTEN[w]}</span>`;
+      break;
+    }
     case "janee": {
       const w = lees(o, p.pad);
       labelFor = false;
@@ -223,7 +236,7 @@ function puntHtml(p, mag) {
         ? `<label><input type="checkbox" data-acc="${i}" data-veld="${veld}" ${a[veld] ? "checked" : ""}><span class="vh">${naam}: ${esc(a.naam)}</span></label>`
         : (a[veld] ? "Ja" : "Nee");
       onder = `<table class="tabel"><thead><tr><th>Onderdeel</th><th>Besteld</th><th>Verwacht binnen</th></tr></thead><tbody>
-        ${o.accessoires.map((a, i) => `<tr class="${grens && a.verwacht > grens ? "te-laat" : ""}"><td>${esc(a.naam)}</td>
+        ${o.accessoires.map((a, i) => `<tr class="${grens && a.verwacht > grens ? "te-laat" : ""}"><td>${esc(a.naam)}${/all.?season|allseason|winterband/i.test(a.naam || "") ? `<div class="meta">Bandenmaat: ${esc(o.auto.banden || "volgt zodra de auto binnen is")}</div>` : ""}</td>
           <td>${vak(a, i, "besteld", "Besteld")}</td>
           <td>${mag ? `<label class="vh" for="acc_${i}_verwacht">Verwacht binnen: ${esc(a.naam)}</label><input id="acc_${i}_verwacht" class="invoer" type="date" data-acc="${i}" data-veld="verwacht" value="${a.verwacht || ""}">` : esc(a.verwacht ? datumKort(a.verwacht) : "Onbekend")}</td>
 </tr>`).join("")}
@@ -285,7 +298,9 @@ function puntHtml(p, mag) {
   /* uitleg die van de rest van de order afhangt */
   if (p.key === "afleverdatum" && !vast) {
     const vr = o.vervroeging;
-    meta = `Vroegst ${datumKort(vroegsteAflevering(o))}: ${o.vink.binnen ? "binnen" : "vanaf binnenkomst"} plus ${wpDagen()} werkdagen werkplaats plus ${VERKOOP_DAGEN} werkdagen verkoop. Eerder kan alleen als de werkplaats akkoord geeft.`;
+    meta = o.zonderWerkplaats
+      ? `Vroegst ${datumKort(vroegsteAflevering(o))}: ${o.vink.binnen ? "binnen" : "vanaf binnenkomst"} plus ${VERKOOP_DAGEN} werkdagen verkoop. Zonder werkplaats.`
+      : `Vroegst ${datumKort(vroegsteAflevering(o))}: ${o.vink.binnen ? "binnen" : "vanaf binnenkomst"} plus ${wpDagen()} werkdagen werkplaats plus ${VERKOOP_DAGEN} werkdagen verkoop. Eerder kan alleen als de werkplaats akkoord geeft.`;
     if (vr?.status === "open") metaRood = `Aangevraagd bij de werkplaats: ${datumKort(vr.datum)}, ${blokTekst(vr.blok)}. De afleverdatum blijft open tot de werkplaats akkoord geeft of afwijst.`;
     else if (vr?.status === "afgewezen" && !o.afleverdatum) metaRood = `De werkplaats heeft ${datumKort(vr.datum)} afgewezen${vr.reactie ? `: ${vr.reactie}` : ""}. Kies een datum vanaf ${datumKort(vroegsteAflevering(o))}.`;
     else if (vr?.status === "akkoord" && o.afleverdatum === vr.datum) meta = `Eerder afleveren goedgekeurd door ${vr.beoordeeldDoor}.`;
@@ -305,6 +320,7 @@ function puntHtml(p, mag) {
       onder = `<div class="wijziging">
         <label class="vh" for="wijz_datum">Nieuwe afleverdatum</label><input id="wijz_datum" class="invoer half" type="date" value="${o.afleverdatum}">
         <label class="vh" for="wijz_blok">Nieuw tijdsblok</label><select id="wijz_blok" class="invoer half">${Object.keys(AFLEVERBLOKKEN).map(k => `<option value="${k}" ${k === o.aflevertijd ? "selected" : ""}>${blokTekst(k)}</option>`).join("")}</select>
+        <label class="vh" for="wijz_reden">Reden</label><input id="wijz_reden" class="invoer" placeholder="Reden van de wijziging (verplicht)">
         <button type="button" class="knop" id="wijz_sturen">Wijziging naar administratie</button></div>`;
     }
   }
@@ -341,7 +357,12 @@ function puntHtml(p, mag) {
 
 function actieGeblokt(key) {
   if (key === "binnen" && !(o.afleverdatum && o.aflevertijd)) return "Plan eerst de afleverdatum en het tijdsblok. Die leg je vast bij binnenkomst.";
-  if (key === "factuur" && !(o.auto.kenteken && o.afleverdatum && o.aflevertijd)) return "Kan pas als kenteken, afleverdatum en tijdsblok er zijn.";
+  if (key === "factuur" && handel(o)) {
+    const open = openPunten(o, 1).filter(p => p.key !== "factuur");
+    if (open.length) return `Vul eerst in: ${open.slice(0, 4).map(p => eersteKlein(p.label)).join(", ")}${open.length > 4 ? ` en nog ${open.length - 4}` : ""}.`;
+  }
+  if (key === "factuur" && !handel(o) && !(o.auto.kenteken && o.afleverdatum && o.aflevertijd)) return "Kan pas als kenteken, afleverdatum en tijdsblok er zijn.";
+  if (key === "factuur" && o.heeftDeal && !String(o.deal?.toegezegd || "").trim()) return "Vul bij fase 1 in wie de speciale deal heeft toegezegd. Dat staat in het afleverformulier.";
   if (key === "factuur" && btwControleNodig(o)) return "Controleer eerst het toe te betalen bedrag in fase 1: bij deze zakelijke order kwam het exclusief btw binnen, de administratie heeft het inclusief btw nodig.";
   if (key === "factuur" && !o.ordernummer) return "Vul eerst het CarIt-ordernummer in bij fase 1. Zonder dat nummer kan VA het afleverformulier niet verwerken.";
   if (key === "factuur" && typeof o.auto.km !== "number") return "Vul eerst de actuele kilometerstand in. Die staat in het afleverformulier voor VA.";
@@ -405,7 +426,10 @@ function faseHtml(f) {
       <button type="button" class="knop" id="afwijking_melden">Melden aan verkoper en afleverspecialist</button></div>`;
   /* auto staat al op de winkel: briefje voor de voorruit meteen te printen (feedback Mark) */
   const briefje = f.nr === 1 && o.voorraad === "winkel" ? `<a class="knop" href="briefje.html?id=${o.id}" target="_blank">Print briefje voorruit</a>` : "";
-  if (f.nr === 1 && o.concept && mag) {
+  if (f.nr === 1 && handel(o)) {
+    voet = nogNietOpgeslagen() && mag ? `<div class="fase-voet"><button type="button" class="knop" id="concept_opslaan">Opslaan als concept</button>
+      <span>Klaar? Verstuur het afleverformulier hierboven; dan is de order rond.</span></div>` : "";
+  } else if (f.nr === 1 && o.concept && mag) {
     const open = openPunten(o, 1).length;
     const nieuw = nogNietOpgeslagen();
     const nogOpen = `Nog ${open} ${open === 1 ? "punt" : "punten"} open.`;
@@ -423,8 +447,8 @@ function faseHtml(f) {
       <div class="wijziging" id="uitstel_form" hidden>
         <label class="vh" for="uitstel_datum">Nieuwe afleverdatum</label><input id="uitstel_datum" class="invoer half" type="date" min="${plusDagen(o.afleverdatum, 1)}">
         <label class="vh" for="uitstel_blok">Nieuw tijdsblok</label><select id="uitstel_blok" class="invoer half">${Object.keys(AFLEVERBLOKKEN).map(k => `<option value="${k}" ${k === o.aflevertijd ? "selected" : ""}>${blokTekst(k)}</option>`).join("")}</select>
-        <label class="vh" for="uitstel_reden">Reden</label><input id="uitstel_reden" class="invoer" placeholder="Bijvoorbeeld: betaling nog niet rond">
-        <button type="button" class="knop donker" id="uitstel_sturen">Uitstellen, administratie krijgt melding</button>
+        <label class="vh" for="uitstel_reden">Reden</label><input id="uitstel_reden" class="invoer" placeholder="Reden (verplicht), bijvoorbeeld: betaling nog niet rond">
+        <button type="button" class="knop donker" id="uitstel_sturen">Uitstellen, administratie en adoornweerd@ krijgen een mail</button>
       </div></div>`;
   if (f.nr === 3) voet = `<div class="fase-voet">
       <button type="button" class="knop" id="agenda" ${o.afleverdatum && o.aflevertijd ? "" : "disabled"}>Zet in agenda</button>
@@ -613,7 +637,7 @@ function agendaBestand() {
    is. Soort: factuur (bij de factuuraanvraag), wijziging (andere datum na de aanvraag) of
    uitstel. Mislukt het, dan blijft er een melding met een knop om opnieuw te versturen. */
 let vaBezig = false;
-async function stuurVa(soort, van = "", naar = "") {
+async function stuurVa(soort, van = "", naar = "", reden = "") {
   if (vaBezig) return false;
   vaBezig = true;
   try {
@@ -622,14 +646,14 @@ async function stuurVa(soort, van = "", naar = "") {
     const r = await fetch(`${SB_URL}/functions/v1/aflever-mail`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
-      body: JSON.stringify({ token: sessieToken(), actie: "va", dossier: o.id, soort, van, naar })
+      body: JSON.stringify({ token: sessieToken(), actie: "va", dossier: o.id, soort, van, naar, reden })
     });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(d && d.fout || "De mail kon niet worden verstuurd");
     wijzig(() => { delete o.vaOpnieuw; }, `Afleverformulier${soort === "factuur" ? "" : ` (${soort})`} gemaild naar VA`);
     return true;
   } catch (e) {
-    wijzig(() => { o.vaOpnieuw = { soort, van, naar }; }, `Mail naar VA mislukt (${soort})`);
+    wijzig(() => { o.vaOpnieuw = { soort, van, naar, reden }; }, `Mail naar VA mislukt (${soort})`);
     toast(`${e.message}. De mail naar VA is niet verstuurd; probeer het opnieuw met de knop bovenaan.`, "rood");
     return false;
   } finally {
@@ -643,15 +667,13 @@ function factuurVenster() {
   const dlg = document.createElement("dialog");
   dlg.className = "venster va-venster";
   dlg.setAttribute("aria-labelledby", "va_titel");
-  const kop = ["Afleverformulier", "VAN IMPORTEUR TE ONTVANGEN BEDRAGEN:", "Onderstaande in te vullen door Centrale Administratie"];
   dlg.innerHTML = `<div class="venster-kop"><div><h2 id="va_titel">Afleverformulier naar VA</h2>
       <p>Naar va@adggroep.nl, cc bydgroningen@ en de verkoopleider. Antwoorden komen bij ${esc(o.verkoper)}.</p></div></div>
-    <div class="va-tabel"><table>${afleverRijen(o).map(([a, b]) => a
-      ? `<tr class="${kop.includes(a) ? "kop" : ""}"><td>${esc(a)}</td><td>${esc(b)}</td></tr>`
-      : `<tr class="tussen"><td colspan="2"></td></tr>`).join("")}</table>
-      <p>Verkoper: <b>${esc(o.verkoper)}</b></p></div>
-    <div class="melding">Afleverdatum ${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}. Na het versturen wijzig je hem alleen nog via de administratie.</div>
-    <div class="venster-voet rij-knoppen"><button type="button" class="knop donker" id="va_versturen">Versturen en factuur aanvragen</button>
+    <div class="va-tabel"><table>${afleverRijen(o).map(([a, b]) => b === null
+      ? `<tr class="kop"><td colspan="2">${esc(a)}</td></tr>`
+      : `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table></div>
+    <div class="melding">${handel(o) ? "Handel: afleverdatum ZSM. Na het versturen is de order klaar." : `Afleverdatum ${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}. Na het versturen wijzig je hem alleen nog via de administratie.`}</div>
+    <div class="venster-voet rij-knoppen"><button type="button" class="knop donker" id="va_versturen">${handel(o) ? "Versturen" : "Versturen en factuur aanvragen"}</button>
       <button type="button" class="knop" id="va_annuleren">Annuleren</button></div>`;
   document.body.append(dlg);
   const weg = () => { dlg.close(); dlg.remove(); };
@@ -659,9 +681,17 @@ function factuurVenster() {
   dlg.querySelector("#va_annuleren").addEventListener("click", weg);
   dlg.querySelector("#va_versturen").addEventListener("click", async e => {
     e.target.disabled = true; e.target.textContent = "Versturen...";
+    /* een nieuwe handelorder moet eerst in de database staan: de server leest het formulier daaruit */
+    if (handel(o)) vastleggen();
     const ok = await stuurVa("factuur");
     weg();
     if (!ok) return;
+    if (handel(o)) {
+      wijzig(() => { const v = { door: ik.naam, op: nu() }; o.vink.factuur = v; o.vink.afgeleverd = { ...v }; delete o.concept; },
+        "Handel: afleverformulier naar VA, afleverdatum ZSM");
+      toast("Afleverformulier verstuurd naar VA, afleverdatum ZSM. De order is klaar; de klantgegevens gaan er over 30 dagen uit.", "groen");
+      return;
+    }
     wijzig(() => { o.vink.factuur = { door: ik.naam, op: nu() }; },
       `Afleverdatum bevestigd (${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}) en factuur aangevraagd`);
     toast("Afleverformulier verstuurd naar VA en factuur aangevraagd. De afleverdatum ligt nu vast.", "groen");
@@ -809,6 +839,8 @@ hoofd.addEventListener("change", e => {
       return;
     }
     if (d.soort === "getal") w = w === "" ? "" : Number(w);
+    /* kenteken altijd zoals op de plaat, met streepjes (feedback Mark 2026-12-08) */
+    if (["auto.kenteken", "inruil.kenteken"].includes(d.pad) && w) { w = kentekenOpmaak(w); t.value = w; }
     else if (d.soort === "bedrag") w = leesBedrag(t.value);
     /* een order zonder verkoper kan niet: terug naar wie er stond */
     if (d.pad === "verkoper" && !w) { t.value = o.verkoper; return; }
@@ -866,6 +898,7 @@ hoofd.addEventListener("click", e => {
     teken(); return;
   }
   if (d.openBestand) { openBestand(d.openBestand, t, d.van || o.id); return; }
+  if (d.klantsoort) { wijzig(() => zet(o, "klant.soort", d.klantsoort), `Klant: ${KLANTSOORTEN[d.klantsoort].toLowerCase()}`); return; }
   if (d.janee) { wijzig(() => zet(o, d.janee, d.w === "1"), `${d.label}: ${d.w === "1" ? "ja" : "nee"}`); return; }
   if (d.vink) {
     if (actieGeblokt(d.vink)) { toast(actieGeblokt(d.vink)); return; }
@@ -914,13 +947,14 @@ hoofd.addEventListener("click", e => {
     const datum = document.getElementById("uitstel_datum").value, blok = document.getElementById("uitstel_blok").value;
     const reden = document.getElementById("uitstel_reden").value.trim();
     if (!datum) { toast("Kies de nieuwe afleverdatum."); return; }
+    if (!reden) { toast("Schrijf de reden erbij. Die gaat mee naar de administratie."); document.getElementById("uitstel_reden").focus(); return; }
     if (datum <= o.afleverdatum) { toast(`Uitstellen kan alleen naar later: kies een dag na ${datumKort(o.afleverdatum)}.`); return; }
     const van = `${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}`;
     wijzig(() => {
       o.uitgesteld = { van: o.afleverdatum, vanTijd: o.aflevertijd, naar: datum, reden, door: ik.naam, op: nu() };
       o.afleverdatum = datum; o.aflevertijd = blok;
     }, `Aflevering uitgesteld: ${van} wordt ${datumKort(datum)}, ${blokTekst(blok)}${reden ? `. Reden: ${reden}` : ""}. Melding naar de administratie`);
-    stuurVa("uitstel").then(ok => ok && toast(`Uitgesteld naar ${datumKort(datum)}. VA heeft het afleverformulier met de nieuwe datum, de agenda schuift vanzelf mee.`, "groen"));
+    stuurVa("uitstel", "", "", reden).then(ok => ok && toast(`Uitgesteld naar ${datumKort(datum)}. VA en adoornweerd@ hebben de nieuwe datum en de reden; de agenda schuift vanzelf mee.`, "groen"));
     return;
   }
   if (t.id === "afwijking_melden") {
@@ -930,8 +964,8 @@ hoofd.addEventListener("click", e => {
   }
   if (t.id === "agenda") agendaBestand();
   if (t.id === "va_opnieuw" && o.vaOpnieuw) {
-    const { soort, van, naar } = o.vaOpnieuw;
-    stuurVa(soort, van, naar).then(ok => ok && toast("Afleverformulier alsnog verstuurd naar VA.", "groen"));
+    const { soort, van, naar, reden } = o.vaOpnieuw;
+    stuurVa(soort, van, naar, reden).then(ok => ok && toast("Afleverformulier alsnog verstuurd naar VA.", "groen"));
   }
   if (t.id === "vv_sturen") {
     const datum = document.getElementById("vv_datum").value, blok = document.getElementById("vv_blok").value;
@@ -946,12 +980,14 @@ hoofd.addEventListener("click", e => {
   }
   if (t.id === "wijz_sturen") {
     const datum = document.getElementById("wijz_datum").value, blok = document.getElementById("wijz_blok").value;
+    const reden = document.getElementById("wijz_reden").value.trim();
     if (!datum) { toast("Kies de nieuwe afleverdatum."); return; }
+    if (!reden) { toast("Schrijf de reden van de wijziging erbij. Die gaat mee naar de administratie."); document.getElementById("wijz_reden").focus(); return; }
     if (datum === o.afleverdatum && blok === o.aflevertijd) { toast("Datum en tijdsblok zijn niet veranderd."); return; }
     if (datum < o.afleverdatum && datumTeVroeg(o, datum)) { toast(`Vroegst mogelijk is ${datumKort(vroegsteAflevering(o))}. Eerder kan alleen met akkoord van de werkplaats.`, "rood"); return; }
     const van = `${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}`, naar = `${datumKort(datum)}, ${blokTekst(blok)}`;
-    wijzig(() => { o.afleverdatum = datum; o.aflevertijd = blok; }, `Wijziging afleverdatum naar de administratie: ${van} wordt ${naar}`);
-    stuurVa("wijziging", van, naar).then(ok => ok && toast(`Wijziging naar VA gemaild: ${naar}. De werkplaats schuift mee.`, "groen"));
+    wijzig(() => { o.afleverdatum = datum; o.aflevertijd = blok; }, `Wijziging afleverdatum naar de administratie: ${van} wordt ${naar}. Reden: ${reden}`);
+    stuurVa("wijziging", van, naar, reden).then(ok => ok && toast(`Wijziging met reden gemaild naar VA en adoornweerd@: ${naar}. De werkplaats schuift mee.`, "groen"));
   }
   if (t.id === "btw_klopt") { wijzig(() => { o.te_betalen_incl = true; delete o.btw_onzeker; }, `Toe te betalen bedrag bevestigd als inclusief btw: ${bedrag(o.te_betalen)}`); return; }
   if (t.id === "kopieren") { kopieVenster(); return; }
@@ -1034,7 +1070,7 @@ hoofd.addEventListener("submit", e => {
       }
     }, "Contactmoment vastgelegd");
     toast(keuze === "nieuw" ? `Vastgelegd. Nieuwe verwachte datum: ${datumKort(nieuw)}.${viaAdministratie ? " De factuur was al aangevraagd, dus de wijziging gaat per mail naar VA." : ""}` : "Contactmoment vastgelegd.");
-    if (viaAdministratie) stuurVa("wijziging", datumKort(oud), datumKort(nieuw));
+    if (viaAdministratie) stuurVa("wijziging", datumKort(oud), datumKort(nieuw), tekst);
   }
 });
 

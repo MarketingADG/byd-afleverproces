@@ -11,7 +11,7 @@ const ik = kopbalk("import");
 const orders = laadOrders();
 const imports = laadImports();
 const form = document.getElementById("f_import");
-let weergave = "lopend";
+let weergave = "bord";
 
 const orderVan = imp => orders.find(o => o.auto.chassis === imp.chassis);
 
@@ -37,19 +37,56 @@ function rij(imp, i) {
   </div>`;
 }
 
+/* Fasebord (feedback Mark 2026-12-08): een rij per stap, met de auto's die daar nu staan. Klik je
+   de volgende stap aan, dan schuift de auto een rij op. Met kenteken is hij van het bord af. */
+const RIJ_KOP = ["Onderweg", "Binnen", "Wachten op papieren", "Papieren binnen", "Goedkeuring RDW", "BPM-aangifte op de post", "BPM-aangifte betaald"];
+
+function stapKnoppen(imp, i) {
+  const stand = importStand(imp);
+  const volgende = IMPORT_STAPPEN[stand];
+  return `<div class="imp-stap">
+    ${stand === 6
+      ? `<label class="vh" for="kent_${i}">Kenteken</label><input id="kent_${i}" class="invoer" placeholder="Kenteken" data-kenteken="${esc(imp.chassis)}"><button type="button" class="knop donker" data-volgende="${esc(imp.chassis)}">Kenteken opslaan</button>`
+      : `<button type="button" class="knop donker" data-volgende="${esc(imp.chassis)}">${esc(volgende)}${stand === 1 ? " gestart" : ""}</button>`}
+    ${stand ? `<button type="button" class="knop link" data-terug="${esc(imp.chassis)}">Stap terug</button>` : ""}
+  </div>`;
+}
+
+function kaart(imp, i) {
+  const o = orderVan(imp);
+  return `<article class="blok imp-kaart in-beeld" style="--i:${i}" id="${esc(imp.chassis)}">
+    <div class="wie">${esc(imp.merk)} ${esc(imp.model)}</div>
+    <div class="sub">${esc([imp.uitvoering, imp.kleur_ext, imp.bouwjaar].filter(Boolean).join(" · "))}</div>
+    <div class="sub mono">Meldcode ${esc(meldcode(imp))} · ${esc(imp.chassis.slice(-6))}</div>
+    <div class="sub">${o ? `<a href="order.html?id=${o.id}">${esc(klantNaam(o))}</a>, ${esc(o.verkoper)}` : "Onverkocht"}</div>
+    ${stapKnoppen(imp, i)}
+  </article>`;
+}
+
+function bord(lijst) {
+  let i = 0;
+  return `<div class="imp-bord">${RIJ_KOP.map((kop, stand) => {
+    const hier = lijst.filter(x => !x.kenteken && importStand(x) === stand);
+    return `<section class="imp-fase"><div class="imp-fase-kop"><h2>${esc(kop)} <span class="n">${hier.length}</span></h2>
+        <p>Volgende stap: ${esc(eersteKlein(IMPORT_STAPPEN[stand]))}</p></div>
+      <div class="imp-kaarten">${hier.length ? hier.map(x => kaart(x, i++)).join("") : `<div class="kolom-leeg">Geen auto's</div>`}</div></section>`;
+  }).join("")}</div>`;
+}
+
 function teken() {
   const zoek = document.getElementById("zoek").value.trim().toLowerCase();
   const tel = { lopend: 0, klaar: 0, onverkocht: 0, alles: imports.length };
   imports.forEach(i => { if (i.kenteken) tel.klaar++; else tel.lopend++; if (!orderVan(i)) tel.onverkocht++; });
-  document.getElementById("weergave").innerHTML = [["lopend", "Lopend"], ["onverkocht", "Onverkocht"], ["klaar", "Kenteken bekend"], ["alles", "Alles"]]
+  tel.bord = tel.lopend;
+  document.getElementById("weergave").innerHTML = [["bord", "Fasebord"], ["onverkocht", "Onverkocht"], ["klaar", "Kenteken bekend"], ["alles", "Alles"]]
     .map(([k, t]) => `<button type="button" data-weergave="${k}" class="${weergave === k ? "aan" : ""}" aria-pressed="${weergave === k}">${t} <span class="n">${tel[k]}</span></button>`).join("");
 
   const zichtbaar = imports.filter(i =>
-    (weergave === "alles" || (weergave === "lopend" && !i.kenteken) || (weergave === "klaar" && i.kenteken) || (weergave === "onverkocht" && !orderVan(i))) &&
+    (weergave === "alles" || ((weergave === "lopend" || weergave === "bord") && !i.kenteken) || (weergave === "klaar" && i.kenteken) || (weergave === "onverkocht" && !orderVan(i))) &&
     (!zoek || [i.merk, i.model, i.uitvoering, i.chassis, orderVan(i) && klantNaam(orderVan(i))].join(" ").toLowerCase().includes(zoek)))
     .sort((a, b) => importStand(b) - importStand(a) || b.toegevoegd.op.localeCompare(a.toegevoegd.op));
 
-  document.getElementById("lijst").innerHTML = zichtbaar.length
+  document.getElementById("lijst").innerHTML = weergave === "bord" ? bord(zichtbaar) : zichtbaar.length
     ? `<div class="rijen">${zichtbaar.map(rij).join("")}</div>`
     : `<div class="leeg-staat"><h2>Geen auto's in deze lijst</h2></div>`;
   const doel = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
@@ -75,7 +112,7 @@ opDocument("click", e => {
     const imp = imports.find(i => i.chassis === d.volgende);
     const stand = importStand(imp);
     if (stand === 6) {
-      const kent = document.querySelector(`[data-kenteken="${CSS.escape(imp.chassis)}"]`).value.trim().toUpperCase();
+      const kent = kentekenOpmaak(document.querySelector(`[data-kenteken="${CSS.escape(imp.chassis)}"]`).value);
       if (!kent) { toast("Vul eerst het kenteken in."); return; }
       imp.kenteken = kent;
     }
