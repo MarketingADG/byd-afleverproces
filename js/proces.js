@@ -48,8 +48,9 @@ function kentekenOpmaak(k) {
 }
 
 /* All-season banden op de order: dan wil de werkplaats de bandenmaat weten om ze te bestellen
-   (feedback Mark 2026-12-08). De verkoper leest hem af als de auto binnen is; hij staat ook op
-   het briefje voor de voorruit. */
+   (feedback Mark 2026-12-08). De verkoper vult hem in bij de verkoop, in fase 1 (Mark 2026-12-09);
+   is hij dan nog niet bekend, dan komt de vraag terug als de auto binnen is. Hij staat ook op
+   het briefje voor de voorruit, met een lijn om hem met de hand in te vullen als hij leeg is. */
 function heeftAllseason(o) { return (o.accessoires || []).some(a => /all.?season|allseason|winterband/i.test(a.naam || "")); }
 
 const VOORRAAD = {
@@ -219,8 +220,8 @@ function puntenVoor(o, nr) {
     const accVast = !!o.vink?.w_gecontroleerd || fase1Vergrendeld(o);
     add("Auto", { key: "accessoires", label: "Accessoires", soort: "lijst", alleenLezen: accVast, verplicht: false,
       hint: accVast ? "De werkplaats heeft ze gecontroleerd. Komt er iets bij, gebruik dan Toevoegingen rechts." : "Uit de offerte; vul aan wat de klant erbij neemt. De serviceadviseur controleert ze in fase 2 tegen de orderbevestiging uit CarIt." });
-    if (heeftAllseason(o) && o.voorraad === "winkel") add("Auto", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden", verplicht: false,
-      hint: "All-season banden op de order. Lees de maat af van de band, bijvoorbeeld 225/50 R18. Komt op het briefje en bij de werkplaats" });
+    if (heeftAllseason(o)) add("Auto", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden", verplicht: false,
+      hint: "All-season banden op de order. Vul de maat in, bijvoorbeeld 225/50 R18. De werkplaats bestelt de banden ermee en hij komt op het briefje" });
 
     if (nieuw) {
       add("Premie en deal", { key: "premie", label: "Premie", soort: "premiekeuze", pad: "premie.id", verplicht: false });
@@ -264,7 +265,7 @@ function puntenVoor(o, nr) {
     afspraak("Ontvangst");
     add("Ontvangst", { key: "binnen", label: "Auto binnen gemeld", soort: "actie", knop: "Auto is binnen" });
     if (heeftAllseason(o)) add("Ontvangst", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden",
-      hint: "All-season banden op de order: lees de maat af van de band (bijvoorbeeld 225/50 R18), dan hoeft de werkplaats de auto niet op te zoeken. Komt op het briefje" });
+      hint: "All-season banden op de order. Bij de verkoop niet ingevuld? Lees de maat dan af van de band, bijvoorbeeld 225/50 R18. Komt op het briefje" });
     if (o.type === "nieuw") {
       add("Kenteken", { key: "kent_aangevraagd", label: "Kenteken aangevraagd", soort: "actie", knop: "Kenteken aangevraagd" });
       const reg = premieRegistratie(o);

@@ -236,7 +236,7 @@ function puntHtml(p, mag) {
         ? `<label><input type="checkbox" data-acc="${i}" data-veld="${veld}" ${a[veld] ? "checked" : ""}><span class="vh">${naam}: ${esc(a.naam)}</span></label>`
         : (a[veld] ? "Ja" : "Nee");
       onder = `<table class="tabel"><thead><tr><th>Onderdeel</th><th>Besteld</th><th>Verwacht binnen</th></tr></thead><tbody>
-        ${o.accessoires.map((a, i) => `<tr class="${grens && a.verwacht > grens ? "te-laat" : ""}"><td>${esc(a.naam)}${/all.?season|allseason|winterband/i.test(a.naam || "") ? `<div class="meta">Bandenmaat: ${esc(o.auto.banden || "volgt zodra de auto binnen is")}</div>` : ""}</td>
+        ${o.accessoires.map((a, i) => `<tr class="${grens && a.verwacht > grens ? "te-laat" : ""}"><td>${esc(a.naam)}${/all.?season|allseason|winterband/i.test(a.naam || "") ? `<div class="meta">Bandenmaat: ${esc(o.auto.banden || "nog niet ingevuld door de verkoop")}</div>` : ""}</td>
           <td>${vak(a, i, "besteld", "Besteld")}</td>
           <td>${mag ? `<label class="vh" for="acc_${i}_verwacht">Verwacht binnen: ${esc(a.naam)}</label><input id="acc_${i}_verwacht" class="invoer" type="date" data-acc="${i}" data-veld="verwacht" value="${a.verwacht || ""}">` : esc(a.verwacht ? datumKort(a.verwacht) : "Onbekend")}</td>
 </tr>`).join("")}

@@ -7,37 +7,46 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://vvdtotcxjjeydnowzksf.supabase.co https://opendata.rdw.nl; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <title>Werkplaats · Afleverproces BYD Groningen</title>
-<link rel="stylesheet" href="css/huisstijl.css?v=20261209b">
-<link rel="stylesheet" href="css/componenten.css?v=20261209b">
-<link rel="stylesheet" href="css/animaties.css?v=20261209b">
-<link rel="stylesheet" href="css/app.css?v=20261209b">
+<link rel="stylesheet" href="css/huisstijl.css?v=20261209c">
+<link rel="stylesheet" href="css/componenten.css?v=20261209c">
+<link rel="stylesheet" href="css/animaties.css?v=20261209c">
+<link rel="stylesheet" href="css/app.css?v=20261209c">
 </head>
 <body>
 <main class="pagina">
   <div class="pagina-kop">
     <div>
       <h1>Werkplaats</h1>
-      <p id="weektitel"></p>
+      <p>Elke auto staat op het moment dat hij klaar moet zijn: 48 uur voor de aflevering.</p>
     </div>
+  </div>
+  <div id="wp_snelheid_blok"></div>
+  <div id="wp_meldingen"></div>
+  <div class="planning-kop">
+    <h2 id="weektitel"></h2>
     <div class="week-nav" role="group" aria-label="Week kiezen">
       <button type="button" class="knop" data-week="-1">Vorige week</button>
       <button type="button" class="knop" data-week="0">Deze week</button>
       <button type="button" class="knop" data-week="1">Volgende week</button>
     </div>
   </div>
-  <div class="legenda wp-legenda">
-    <span><span class="stip st-rood"></span>Nog niet ingepland</span>
-    <span><span class="stip st-oranje"></span>Ingepland, nog niet klaar</span>
-    <span><span class="stip st-groen"></span>WP-klaar</span>
+  <div class="filterbalk">
+    <div class="legenda">
+      <span><span class="stip st-rood"></span>Nog niet ingepland</span>
+      <span><span class="stip st-oranje"></span>Ingepland, nog niet klaar</span>
+      <span><span class="stip st-groen"></span>WP-klaar</span>
+    </div>
+    <label class="vh" for="wp_zoek">Zoeken</label>
+    <input id="wp_zoek" class="invoer zoek" type="search" placeholder="Zoek op klant, model, kenteken of meldcode">
   </div>
-  <div id="wp_meldingen"></div>
+  <div class="wp-elders" id="wp_elders"></div>
   <div class="week" id="week"></div>
   <div class="wp-taken" id="wp_taken"></div>
 </main>
 <dialog class="venster" id="venster" aria-labelledby="venster_titel"></dialog>
-<script src="js/proces.js?v=20261209b"></script>
-<script src="js/sessie.js?v=20261209b"></script>
-<script src="js/ui.js?v=20261209b"></script>
-<script data-start="js/werkplaats.js?v=20261209b"></script>
+<script src="js/proces.js?v=20261209c"></script>
+<script src="js/sessie.js?v=20261209c"></script>
+<script src="js/ui.js?v=20261209c"></script>
+<script data-start="js/werkplaats.js?v=20261209c"></script>
 </body>
 </html>

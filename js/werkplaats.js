@@ -4,7 +4,9 @@
 (() => {
 /* Werkplaats: weekagenda van maandag tot en met vrijdag. Elke auto staat op de dag waarop
    hij klaar moet zijn, met de tijd: 48 uur voor de aflevering. Niet op de afleverdatum.
-   Daaronder twee takenlijsten: onderdelen bestellen en auto's inplannen. */
+   Daaronder twee takenlijsten: onderdelen bestellen en auto's inplannen. Boven de agenda
+   staan de afleversnelheid en de meldingen; de weekknoppen en de zoekbalk staan direct boven
+   de agenda (feedback Mark 2026-12-09). */
 
 const ik = kopbalk("werkplaats");
 const orders = laadOrders();
@@ -18,9 +20,21 @@ const KORT = { w_gecontroleerd: "accessoires invoeren", onderdelen: "bestellen",
 const lopendeOrders = () => orders.filter(o => !o.concept && huidigeFase(o) !== "klaar" && !o.zonderWerkplaats && o.type !== "handel");
 const om = o => o.aflevertijd ? `, ${o.aflevertijd.replace(":", ".")}` : "";
 
+/* zoekbalk bij de planning (feedback Mark 2026-12-09): klant, model, kenteken met of zonder
+   streepjes, meldcode, werkorder en ordernummer */
+const zoekVeld = document.getElementById("wp_zoek");
+const zoekTekst = () => zoekVeld.value.trim().toLowerCase();
+const past = (o, z) => !z || [klantNaam(o), autoNaam(o), o.auto.kenteken, (o.auto.kenteken || "").replace(/-/g, ""), meldcode(o), o.werkorder, o.ordernummer]
+  .join(" ").toLowerCase().includes(z);
+
 function maandag(verschil) {
   const d = vandaag();
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + verschil * 7);
+  return naarIso(d);
+}
+function maandagVan(iso) {
+  const d = naarDatum(iso);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return naarIso(d);
 }
 function weeknummer(iso) {
@@ -45,25 +59,31 @@ function tekenWeek() {
   const ma = maandag(weekVerschil);
   const dagen = [0, 1, 2, 3, 4].map(n => plusDagen(ma, n));
   const vandaagIso = naarIso(vandaag());
-  document.getElementById("weektitel").textContent = `Week ${weeknummer(ma)} · ${datumKort(dagen[0])} tot en met ${datumKort(dagen[4])}. Elke auto staat op het moment dat hij klaar moet zijn: 48 uur voor de aflevering.`;
+  document.getElementById("weektitel").textContent = `Week ${weeknummer(ma)} · ${datumKort(dagen[0])} tot en met ${datumKort(dagen[4])}`;
 
-  const metDeadline = lopendeOrders().filter(o => wpDeadline(o));
+  const z = zoekTekst();
+  const metDeadline = lopendeOrders().filter(o => wpDeadline(o) && past(o, z));
+  const inBeeld = new Set();
   document.getElementById("week").innerHTML = dagen.map(d => {
     /* wat te laat is en nog niet klaar, schuift mee naar vandaag */
     const hier = metDeadline.filter(o => wpDeadline(o) === d || (d === vandaagIso && wpDeadline(o) < d && werkplaatsStatus(o) !== "groen"))
       .sort((a, b) => wpMoment(a).localeCompare(wpMoment(b)));
+    hier.forEach(o => inBeeld.add(o.id));
     return `<section class="week-dag ${d === vandaagIso ? "vandaag" : ""}">
       <h2>${datumKort(d)}${d === vandaagIso ? " · vandaag" : ""}</h2>
-      ${hier.map(o => wpBlok(o, d)).join("") || `<p class="dag-leeg">Niets klaar te maken</p>`}
+      ${hier.map(o => wpBlok(o, d)).join("") || `<p class="dag-leeg">${z ? "Niets gevonden" : "Niets klaar te maken"}</p>`}
     </section>`;
   }).join("");
+
+  /* gezocht en gevonden in een andere week: knop springt naar die week */
+  const elders = z ? metDeadline.filter(o => !inBeeld.has(o.id)).sort((a, b) => wpMoment(a).localeCompare(wpMoment(b))) : [];
+  document.getElementById("wp_elders").innerHTML = elders.length ? `<span>In een andere week</span>${elders.map(o =>
+    `<button type="button" class="knop" data-naar-week="${maandagVan(wpDeadline(o))}">${esc(klantNaam(o))} · ${datumKort(wpDeadline(o))}</button>`).join("")}` : "";
 }
 
+const uiterst = o => wpDeadline(o) ? `Klaar ${relatief(wpDeadline(o))}${om(o)}` : o.levertijd ? `Levertijd ${relatief(o.levertijd)}` : "";
+
 function tekenTaken() {
-  const bestellen = lopendeOrders().filter(o => ["oranje", "rood"].includes(faseStatus(o, 2)))
-    .sort((a, b) => (wpDeadline(a) || a.levertijd || "9").localeCompare(wpDeadline(b) || b.levertijd || "9"));
-  const inplannen = lopendeOrders().filter(o => o.vink.binnen && !o.vink.wp_ingepland)
-    .sort((a, b) => (wpDeadline(a) || "9").localeCompare(wpDeadline(b) || "9"));
   const reacties = lopendeOrders().flatMap(o => wachtOpServiceadviseur(o).map(m => ({ o, m })));
   const wachtend = lopendeOrders().flatMap(o => wachtOpVerkoper(o).map(m => ({ o, m })));
   const toevoegingen = lopendeOrders().flatMap(o => openToevoegingen(o).map(t => ({ o, t })));
@@ -71,8 +91,6 @@ function tekenTaken() {
   const vervroegingen = lopendeOrders().filter(o => vervroegingOpen(o));
   const inst = laadInstellingen();
   const magSnelheid = ["serviceadviseur", "manager"].includes(ik.rol);
-
-  const uiterst = o => wpDeadline(o) ? `Klaar ${relatief(wpDeadline(o))}${om(o)}` : o.levertijd ? `Levertijd ${relatief(o.levertijd)}` : "";
 
   /* reacties van de verkoop op jouw opmerkingen: jij zet ze op opgelost (feedback Mark, punt 1) */
   const reactiesHtml = reacties.length || wachtend.length ? `
@@ -129,7 +147,8 @@ function tekenTaken() {
           </div></div>`; }).join("")}</div>
     </section>` : "";
 
-  /* afleversnelheid: standaard 6 werkdagen, tijdelijk aan te passen tot een datum */
+  /* afleversnelheid: standaard 6 werkdagen, tijdelijk aan te passen tot een datum. Staat
+     bovenaan de pagina (feedback Mark 2026-12-09) */
   const nuDagen = wpDagen();
   const snelheidHtml = `
     <section class="taken-groep snelheid"><h2>Afleversnelheid</h2>
@@ -142,7 +161,18 @@ function tekenTaken() {
       </div>` : ""}
     </section>`;
 
-  document.getElementById("wp_meldingen").innerHTML = vervroegHtml + reactiesHtml + toevoegingenHtml + platenHtml + snelheidHtml;
+  document.getElementById("wp_snelheid_blok").innerHTML = snelheidHtml;
+  document.getElementById("wp_meldingen").innerHTML = vervroegHtml + reactiesHtml + toevoegingenHtml + platenHtml;
+  tekenLijsten();
+}
+
+/* de twee lijsten onder de planning; de zoekbalk filtert ze mee */
+function tekenLijsten() {
+  const z = zoekTekst();
+  const bestellen = lopendeOrders().filter(o => ["oranje", "rood"].includes(faseStatus(o, 2)) && past(o, z))
+    .sort((a, b) => (wpDeadline(a) || a.levertijd || "9").localeCompare(wpDeadline(b) || b.levertijd || "9"));
+  const inplannen = lopendeOrders().filter(o => o.vink.binnen && !o.vink.wp_ingepland && past(o, z))
+    .sort((a, b) => (wpDeadline(a) || "9").localeCompare(wpDeadline(b) || "9"));
 
   document.getElementById("wp_taken").innerHTML = `
     <section class="taken-groep"><h2>Onderdelen bestellen <span class="n">${bestellen.length}</span></h2>
@@ -151,6 +181,7 @@ function tekenTaken() {
         <div><div class="wie">${esc(klantNaam(o))}</div><div class="sub">${esc(autoNaam(o))}${o.vink.binnen ? " · binnen" : " · nog niet binnen"}</div></div>
         <div class="wat"><div class="kop">${eersteKlein(openPunten(o, 2).map(p => KORT[p.key] || p.label).join(", ")).replace(/^./, c => c.toUpperCase()) || "Fase 2 afronden"}</div><div class="sub">${o.accessoires.length} ${o.accessoires.length === 1 ? "onderdeel" : "onderdelen"} in de order</div></div>
         <div class="wanneer">${uiterst(o)}</div></a>`).join("")}</div>`
+      : z ? `<div class="leeg-staat klein"><h2>Niets gevonden</h2></div>`
       : `<div class="leeg-staat klein"><h2>Alles besteld</h2><p>Nieuwe orders verschijnen hier zodra de verkoop fase 1 afrondt.</p></div>`}
     </section>
     <section class="taken-groep"><h2>Inplannen <span class="n">${inplannen.length}</span></h2>
@@ -159,6 +190,7 @@ function tekenTaken() {
         <div><a class="wie" href="order.html?id=${o.id}#fase-4">${esc(klantNaam(o))}</a><div class="sub">${esc(autoNaam(o))} · ${esc(o.auto.kenteken || "meldcode " + meldcode(o))}${o.werkorder ? " · " + esc(o.werkorder) : ""}</div></div>
         <div class="wanneer">${uiterst(o) || "Nog geen afleverdatum"}</div>
         <button type="button" class="knop" data-ingepland="${o.id}">${icoon("vink", 14)}Ingepland</button></div>`).join("")}</div>`
+      : z ? `<div class="leeg-staat klein"><h2>Niets gevonden</h2></div>`
       : `<div class="leeg-staat klein"><h2>Alles ingepland</h2><p>Auto's verschijnen hier zodra ze binnen zijn.</p></div>`}
     </section>`;
 }
@@ -284,6 +316,7 @@ opDocument("click", e => {
   if (b.dataset.open) openVenster(b.dataset.open);
   if (b.dataset.ingepland) zetVink(orders.find(o => o.id === b.dataset.ingepland), "wp_ingepland", true);
   if (b.dataset.week) { weekVerschil = b.dataset.week === "0" ? 0 : weekVerschil + Number(b.dataset.week); tekenWeek(); }
+  if (b.dataset.naarWeek) { weekVerschil = Math.round((naarDatum(b.dataset.naarWeek) - naarDatum(maandag(0))) / (7 * 864e5)); tekenWeek(); }
   if (b.dataset.past) { const [id, tid] = b.dataset.past.split("|"); beoordeelToevoeging(id, tid, null); }
   if (b.dataset.pastNiet) {
     const [id, tid] = b.dataset.pastNiet.split("|");
@@ -332,6 +365,8 @@ opDocument("click", e => {
     tekenWeek(); tekenTaken();
   }
 });
+
+zoekVeld.addEventListener("input", () => { tekenWeek(); tekenLijsten(); });
 
 tekenWeek();
 tekenTaken();

@@ -389,6 +389,13 @@ details.opgelost .items{margin-top:10px}
 /* ---------- werkplaats: weekagenda ---------- */
 .week-nav{display:flex;gap:6px}
 .wp-legenda{margin-bottom:12px}
+.planning-kop{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:28px 0 12px}
+.planning-kop h2{font-size:var(--t-kop);font-weight:800}
+#wp_meldingen:not(:empty){margin-top:24px}
+.wp-elders{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:var(--t-klein);font-weight:600}
+.wp-elders:not(:empty){margin:-4px 0 14px}
+/* de zoekvraag van de werkplaats is langer dan die op de andere lijsten */
+@media (min-width:901px){#wp_zoek{width:340px}}
 .week{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:start}
 .week-dag{background:var(--vlak);border-radius:14px;padding:10px 8px 8px;min-height:180px}
 .week-dag.vandaag{background:#dfe3e7;box-shadow:inset 0 0 0 2px var(--ink)}

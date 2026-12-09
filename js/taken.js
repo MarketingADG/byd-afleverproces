@@ -11,8 +11,9 @@ const ik = kopbalk("taken");
 const orders = laadOrders();
 const kies = document.getElementById("f_persoon");
 
-/* de afleverspecialist ziet de taken van de serviceadviseur niet (feedback Mark, punt 5) */
-const zonderSa = ik.rol === "afleverspecialist";
+/* taken van de werkplaats ziet alleen de werkplaats zelf en de manager, ook onder Iedereen
+   (feedback Mark, punt 5 en 2026-12-09): de verkoop hoeft ze niet te verwerken */
+const zonderSa = !["serviceadviseur", "manager"].includes(ik.rol);
 kies.innerHTML = `<option value="">Iedereen</option>` +
   PERSONEN.filter(p => !(zonderSa && p.rol === "serviceadviseur"))
     .map(p => `<option value="${esc(p.naam)}">${esc(p.naam)} · ${ROLLEN[p.rol]}</option>`).join("");
