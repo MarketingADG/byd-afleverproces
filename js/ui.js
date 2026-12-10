@@ -119,6 +119,34 @@ const MENU_PER_ROL = {
 };
 function startpagina(rol) { return MENU[MENU_PER_ROL[rol][0]][0]; }
 
+/* ---------- terug vanuit een order (feedback Mark 2026-12-10) ----------
+   De terugknop in een order ging altijd naar de startpagina. Nu onthoudt de module vanaf
+   welke pagina je de order opende (Mijn taken, Werkplaats, Overzicht...) en hoe ver je daar
+   gescrold was. Alleen de paginanaam en de scrollstand staan in sessionStorage, geen gegevens. */
+const TERUG_SLEUTEL = "byd-terug";
+function onthoudTerug() {
+  try {
+    const naam = paginaNaam(location.pathname);
+    if (ROUTEERBAAR.has(naam)) sessionStorage.setItem(TERUG_SLEUTEL, JSON.stringify({ pagina: naam, scroll: Math.round(window.scrollY) }));
+  } catch (e) { }
+}
+function terugDoel(ik) {
+  let t = null;
+  try { t = JSON.parse(sessionStorage.getItem(TERUG_SLEUTEL) || "null"); } catch (e) { }
+  const sleutel = t && Object.keys(MENU).find(k => MENU[k][0] === t.pagina);
+  const k = sleutel && MENU_PER_ROL[ik.rol].includes(sleutel) ? sleutel : MENU_PER_ROL[ik.rol][0];
+  return { href: MENU[k][0], titel: MENU[k][1] };
+}
+/* de scrollstand geldt één keer: daarna begint die pagina weer bovenaan */
+function neemTerugScroll(naam) {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(TERUG_SLEUTEL) || "null");
+    if (!t || t.pagina !== naam || !t.scroll) return 0;
+    sessionStorage.setItem(TERUG_SLEUTEL, JSON.stringify({ pagina: naam, scroll: 0 }));
+    return t.scroll;
+  } catch (e) { return 0; }
+}
+
 function zijmenuEl(ik, actief, tellers) {
   const links = MENU_PER_ROL[ik.rol].map(k => [...MENU[k], k, tellers[k] || ""]);
   const zij = document.createElement("aside");
@@ -206,6 +234,160 @@ function toast(tekst, soort = "") {
   bak.append(t);
   setTimeout(() => t.classList.add("weg"), 4200);
   setTimeout(() => t.remove(), 4600);
+}
+
+/* ---------- mail aan de klant: uw auto staat klaar (feedback Mark 2026-12-10) ----------
+   Eén venster voor Mijn taken en voor fase 5 in de order: de mail zoals de klant hem krijgt,
+   een foto van de auto onder het doek erbij als de verkoper dat wil, en dan versturen of
+   overslaan. De server (edge function aflever-mail, actie "klaar") verstuurt hem vanaf
+   bydgroningen@ aan het e-mailadres van de klant; antwoorden komen bij de verkoper. De foto
+   staat bij de bestanden van de order en gaat weg met de klantgegevens, 30 dagen na aflevering. */
+function fotoVerkleinen(bestand, max = 1600) {
+  return new Promise((ok, fout) => {
+    const url = URL.createObjectURL(bestand);
+    const img = new Image();
+    img.onload = () => {
+      const f = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * f); c.height = Math.round(img.naturalHeight * f);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => b ? ok(b) : fout(new Error("De foto kon niet worden verkleind")), "image/jpeg", 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); fout(new Error("Dit bestand is geen foto die de browser kan lezen")); };
+    img.src = url;
+  });
+}
+function blobAlsBase64(blob) {
+  return new Promise((ok, fout) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(",")[1] || "");
+    r.onerror = () => fout(new Error("De foto kon niet worden gelezen"));
+    r.readAsDataURL(blob);
+  });
+}
+
+function klaarmailVenster(o, ik, naAfloop = () => { }) {
+  const m = klaarmailInhoud(o, ik.vestiging);
+  const email = String(o.klant?.email || "").trim();
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const verstuurd = klaarmailGedaan(o) && o.klaarmail.status === "verstuurd";
+  let fotoUrl = null, bezig = false;
+  const dlg = document.createElement("dialog");
+  dlg.className = "venster mail-venster";
+  dlg.setAttribute("aria-labelledby", "km_titel");
+
+  function teken() {
+    const heeftFoto = !!o.klaarmailFoto;
+    dlg.innerHTML = `<div class="venster-kop"><div><h2 id="km_titel">Mail aan de klant: uw auto staat klaar</h2>
+        <p>${esc(klantNaam(o))} · ${esc(autoNaam(o))} · aflevering ${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}</p></div></div>
+      ${verstuurd ? `<div class="melding groen">Verstuurd door ${esc(o.klaarmail.door)}, ${tijdstip(o.klaarmail.op)}.</div>`
+        : !emailOk ? `<div class="melding rood"><b>Geen geldig e-mailadres bij de klant.</b> Vul het in bij fase 1 van de order, of sla de mail over.</div>`
+        : `<div class="melding">Van bydgroningen@ aan <b>${esc(email)}</b>. Antwoordt de klant, dan komt dat bij ${esc(o.verkoper)}.</div>`}
+      <div class="mail-voorbeeld" aria-label="Voorbeeld van de mail">
+        <div class="mail-onderwerp"><span>Onderwerp</span>${esc(m.onderwerp)}</div>
+        <p>${esc(m.aanhef)}</p>
+        ${m.alineas.map(a => `<p>${esc(a)}</p>`).join("")}
+        ${heeftFoto ? `<div class="mail-foto">${fotoUrl ? `<img src="${fotoUrl}" alt="Foto van de auto onder het doek">` : `<span class="meta">Foto laden...</span>`}</div>` : ""}
+        <p>${esc(m.slot)}</p>
+        <p class="mail-groet">${m.handtekening.map(esc).join("<br>")}</p>
+        <img class="mail-banner" src="assets/mail-handtekening.png" alt="ADG Groep en BYD: ADG Dreams Groningen, Koldingweg 29, en ADG Dreams Meppel, Blankenstein 510">
+      </div>
+      ${verstuurd ? "" : `<div class="mail-acties">
+        <label class="knop" for="km_foto">${heeftFoto ? "Andere foto kiezen" : "Foto van de auto onder het doek toevoegen"}</label>
+        <input type="file" id="km_foto" class="vh" accept="image/*">
+        ${heeftFoto ? `<button type="button" class="knop link" id="km_foto_weg">Foto weghalen</button>` : ""}
+      </div>`}
+      <div class="venster-voet rij-knoppen">
+        ${verstuurd ? "" : `<button type="button" class="knop donker ${emailOk ? "" : "uit"}" id="km_versturen" ${emailOk ? "" : 'aria-disabled="true"'}>Versturen</button>
+        <button type="button" class="knop" id="km_overslaan">Overslaan</button>`}
+        <button type="button" class="knop" id="km_sluiten">Sluiten</button>
+        ${paginaNaam(location.pathname) === "order.html" ? "" : `<a class="knop link" href="order.html?id=${esc(o.id)}#fase-5">Hele order openen</a>`}
+      </div>`;
+  }
+
+  /* een foto die al bij de order staat, ophalen voor het voorbeeld */
+  async function laadFoto() {
+    if (!o.klaarmailFoto || fotoUrl) return;
+    try {
+      const rij = (await rpc("aflever_bestand_ophalen", { p_token: sessieToken(), p_dossier: o.id, p_soort: "doekfoto" }))?.[0];
+      if (!rij) return;
+      const bytes = Uint8Array.from(atob(rij.inhoud.replace(/\s/g, "")), c => c.charCodeAt(0));
+      fotoUrl = URL.createObjectURL(new Blob([bytes], { type: rij.mime }));
+      teken();
+    } catch (e) { }
+  }
+
+  async function fotoKiezen(bestand) {
+    if (bezig) return;
+    bezig = true;
+    toast("Foto uploaden...");
+    try {
+      const klein = await fotoVerkleinen(bestand);
+      bewaar(); await wachtOpOpslaan();
+      await rpc("aflever_bestand_opslaan", { p_token: sessieToken(), p_dossier: o.id, p_soort: "doekfoto", p_naam: "auto-onder-doek.jpg", p_mime: "image/jpeg", p_inhoud: await blobAlsBase64(klein) });
+      if (fotoUrl) URL.revokeObjectURL(fotoUrl);
+      fotoUrl = URL.createObjectURL(klein);
+      o.klaarmailFoto = { door: ik.naam, op: nu() };
+      o.log.push({ op: nu(), door: ik.naam, wat: "Foto van de auto onder het doek toegevoegd voor de mail aan de klant" });
+      bewaar();
+      toast("De foto staat in de mail.", "groen");
+    } catch (e) {
+      toast(`Foto toevoegen mislukt: ${/fetch|network/i.test(e.message) ? "geen verbinding" : e.message}.`, "rood");
+    } finally { bezig = false; teken(); }
+  }
+
+  async function versturen(knop) {
+    if (bezig || !emailOk) return;
+    bezig = true;
+    knop.disabled = true; knop.textContent = "Versturen...";
+    try {
+      bewaar(); await wachtOpOpslaan();
+      const r = await fetch(`${SB_URL}/functions/v1/aflever-mail`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
+        body: JSON.stringify({ token: sessieToken(), actie: "klaar", dossier: o.id })
+      });
+      const d = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(d && d.fout || "De mail kon niet worden verstuurd");
+      o.klaarmail = { status: "verstuurd", datum: o.afleverdatum, door: ik.naam, op: nu() };
+      o.log.push({ op: nu(), door: ik.naam, wat: `Mail "uw auto staat klaar" verstuurd aan de klant${o.klaarmailFoto ? ", met foto" : ""}` });
+      bewaar();
+      dlg.close();
+      toast(`Verstuurd aan ${email}. De taak is afgerond.`, "groen");
+      naAfloop();
+    } catch (e) {
+      toast(`${/fetch|network/i.test(e.message) ? "Geen verbinding" : e.message}. De mail is niet verstuurd; probeer het opnieuw.`, "rood");
+      bezig = false; teken();
+    } finally { bezig = false; }
+  }
+
+  dlg.addEventListener("close", () => { if (fotoUrl) URL.revokeObjectURL(fotoUrl); dlg.remove(); });
+  dlg.addEventListener("change", e => { if (e.target.id === "km_foto" && e.target.files[0]) fotoKiezen(e.target.files[0]); });
+  dlg.addEventListener("click", e => {
+    if (e.target === dlg) { dlg.close(); return; }
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "km_sluiten") dlg.close();
+    if (b.id === "km_versturen") versturen(b);
+    if (b.id === "km_foto_weg") {
+      delete o.klaarmailFoto;
+      o.log.push({ op: nu(), door: ik.naam, wat: "Foto uit de mail aan de klant gehaald" });
+      bewaar(); teken();
+    }
+    if (b.id === "km_overslaan") {
+      o.klaarmail = { status: "overgeslagen", datum: o.afleverdatum, door: ik.naam, op: nu() };
+      o.log.push({ op: nu(), door: ik.naam, wat: 'Mail "uw auto staat klaar" overgeslagen' });
+      bewaar();
+      dlg.close();
+      toast("Overgeslagen. De klant krijgt deze mail niet; de taak is afgerond.");
+      naAfloop();
+    }
+  });
+  document.body.append(dlg);
+  teken();
+  dlg.showModal();
+  dlg.querySelector("#km_versturen:not(.uit), #km_sluiten")?.focus();
+  laadFoto();
 }
 
 /* ---------- kleine bouwstenen ---------- */
@@ -298,6 +480,7 @@ async function _toonPagina(href, duwen) {
   const huidigMain = document.querySelector("main");
   if (!nieuwMain || !starts.length || !huidigMain) { location.href = href; return; }
 
+  const vanOrder = paginaNaam(location.pathname) === "order.html";
   _scrollPlek.set(paginaNaam(location.pathname), window.scrollY);
   _paginaVernieuwen();
 
@@ -324,7 +507,8 @@ async function _toonPagina(href, duwen) {
   try { for (const src of starts) await _laadPaginaScript(src); }
   catch (e) { /* kopbalk kan doorsturen naar een eigen startpagina; dan neemt de browser het over */ }
 
-  window.scrollTo(0, duwen ? 0 : (_scrollPlek.get(naam) || 0));
+  /* terug vanuit een order: verder waar je was */
+  window.scrollTo(0, duwen ? (vanOrder ? neemTerugScroll(naam) : 0) : (_scrollPlek.get(naam) || 0));
 }
 
 function _laadPaginaScript(src) {
@@ -350,7 +534,10 @@ document.addEventListener("click", e => {
   if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
   const url = new URL(a.href, location.href);
   if (url.origin !== location.origin) return;
-  if (!ROUTEERBAAR.has(paginaNaam(url.pathname))) return;                 /* order, briefje: gewoon laden */
+  if (!ROUTEERBAAR.has(paginaNaam(url.pathname))) {                       /* order, briefje: gewoon laden */
+    if (paginaNaam(url.pathname) === "order.html") onthoudTerug();
+    return;
+  }
   if (paginaNaam(url.pathname) === paginaNaam(location.pathname) && url.search === location.search) return;
   e.preventDefault();
   /* een nieuwe order die nog niet is opgeslagen, verdwijnt als je wegklikt: eerst vragen */

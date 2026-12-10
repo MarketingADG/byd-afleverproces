@@ -49,8 +49,9 @@ function kentekenOpmaak(k) {
 
 /* All-season banden op de order: dan wil de werkplaats de bandenmaat weten om ze te bestellen
    (feedback Mark 2026-12-08). De verkoper vult hem in bij de verkoop, in fase 1 (Mark 2026-12-09);
-   is hij dan nog niet bekend, dan komt de vraag terug als de auto binnen is. Hij staat ook op
-   het briefje voor de voorruit, met een lijn om hem met de hand in te vullen als hij leeg is. */
+   is hij dan nog niet bekend, dan komt de vraag terug als de auto binnen is. Invullen mag, het
+   hoeft nergens (Mark 2026-12-10). Hij staat ook op het briefje voor de voorruit, met een lijn
+   om hem met de hand in te vullen als hij leeg is. */
 function heeftAllseason(o) { return (o.accessoires || []).some(a => /all.?season|allseason|winterband/i.test(a.naam || "")); }
 
 const VOORRAAD = {
@@ -79,7 +80,8 @@ const KANALEN = {
 /* Waar de factuur heen gaat (feedback Mark 2026-11-23). Bij zakelijke lease altijd naar de
    verkoper, niet naar de klant. Dezelfde regel staat in de edge function aflever-mail. */
 const FACTUUR_NAAR = { klant: "E-mailadres van de klant", ander: "Ander e-mailadres", verkoper: "E-mailadres van de verkoper (zakelijke lease)" };
-/* Alleen een regel in het afleverformulier: VA stuurt de factuur, de module mailt de klant nooit. */
+/* Alleen een regel in het afleverformulier: VA stuurt de factuur, de module mailt die niet. De enige mail
+   van de module aan een klant is "uw auto staat klaar" (klaarmailInhoud, verderop). */
 function zakelijkeLease(o) { return o.kanaal === "zakelijk-lease"; }
 function factuurNaar(o) { return zakelijkeLease(o) ? "verkoper" : (o.factuur_naar || "klant"); }
 const KANAAL_BYD = {
@@ -167,11 +169,15 @@ function puntenVoor(o, nr) {
        (feedback Mark 2026-11-25) */
     add("Order", { key: "verkoper", label: "Verkoper", soort: "keuze", pad: "verkoper", opties: Object.fromEntries(verkoopNamen(o).map(n => [n, n])) });
     add("Order", { key: "contract", label: "Getekend contract", soort: "upload", hint: "Upload het getekende contract als pdf, jpg of png (maximaal 8 MB). Bij de aflevering open en print je het hier" });
+    /* bij sommige leaseorders tekent de berijder een afleverformulier van de leasemaatschappij; dat staat
+       dan vooraf in de module, zodat bij de aflevering alles compleet is (feedback Mark 2026-12-10) */
+    add("Order", { key: "berijdersformulier", label: "Afleverformulier leasemaatschappij", soort: "upload", verplicht: false,
+      hint: "Alleen bij lease als de berijder bij de aflevering een formulier moet tekenen. Upload het als pdf, jpg of png (maximaal 8 MB); bij de aflevering open en print je het" });
     add("Order", { key: "orderbev", label: "Orderbevestiging staat in CarIt", soort: "vink" });
     add("Order", { key: "ordernummer", label: "Ordernummer CarIt", soort: "tekst", pad: "ordernummer", hint: "Neem over uit CarIt zodra de order daar staat. Komt bewust niet uit de offertemodule" });
     add("Order", { key: "type", label: "Soort", soort: "keuze", pad: "type", opties: TYPES });
-    add("Order", { key: "zonder_wp", label: "Werkplaats overslaan", soort: "janee", pad: "zonderWerkplaats", verplicht: false,
-      hint: "Ja: geen onderdelen bestellen en geen werkplaatsklaar. Fase 2 en 4 vallen weg; na binnenkomst ga je meteen naar de aflevering" });
+    /* werkplaats overslaan kies je alleen bij het aanmaken, links in het menu (feedback Mark 2026-12-10);
+       de regel hier in fase 1 is daarom weg */
     if (nieuw) add("Order", { key: "voorraad", label: "Waar komt de auto vandaan", soort: "keuze", pad: "voorraad", opties: VOORRAAD });
     if (o.type === "gebruikt") add("Order", { key: "voorraad", label: "Waar komt de auto vandaan", soort: "keuze", pad: "voorraad", opties: VOORRAAD_GEBRUIKT });
     add("Order", { key: "levertijd", label: "Afgesproken levertijd", soort: "datum", pad: "levertijd", hint: "Start de levertijd-timer" });
@@ -264,7 +270,7 @@ function puntenVoor(o, nr) {
   if (nr === 3) {
     afspraak("Ontvangst");
     add("Ontvangst", { key: "binnen", label: "Auto binnen gemeld", soort: "actie", knop: "Auto is binnen" });
-    if (heeftAllseason(o)) add("Ontvangst", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden",
+    if (heeftAllseason(o)) add("Ontvangst", { key: "banden", label: "Bandenmaat", soort: "tekst", pad: "auto.banden", verplicht: false,
       hint: "All-season banden op de order. Bij de verkoop niet ingevuld? Lees de maat dan af van de band, bijvoorbeeld 225/50 R18. Komt op het briefje" });
     if (o.type === "nieuw") {
       add("Kenteken", { key: "kent_aangevraagd", label: "Kenteken aangevraagd", soort: "actie", knop: "Kenteken aangevraagd" });
@@ -314,8 +320,11 @@ function puntenVoor(o, nr) {
     add("Voorbereiding", { key: "showroom", label: "Gepoetst in de showroom. Check: schoon, kabels, accessoires, mastercare, calamiteitenpakket, kenteken op de auto", soort: "vink" });
     add("Voorbereiding", { key: "km", label: "Kilometerstand", soort: "getal", pad: "auto.km", eenheid: "km" });
     if (o.vink?.contract?.bestand || o.vink?.contract?.fleetVan) add("Voorbereiding", { key: "contract", label: "Getekend contract", soort: "upload", alleenLezen: true, verplicht: false, hint: "Open en print het voor de aflevering" });
+    if (o.vink?.berijdersformulier?.bestand || /lease/.test(o.kanaal || "")) add("Voorbereiding", { key: "berijdersformulier", label: "Afleverformulier leasemaatschappij", soort: "upload", verplicht: false,
+      hint: "Moet de berijder een formulier van de leasemaatschappij tekenen? Upload het hier en print het voor de aflevering" });
+    add("Voorbereiding", { key: "klaarmail", label: "Mail aan de klant: uw auto staat klaar", soort: "klaarmail", verplicht: false });
     /* alleen als er na de verkoop iets is toegevoegd: dan kan het totaal afwijken van de order */
-    if ((o.toevoegingen || []).length) add("Voorbereiding", { key: "bedragen_klopt", label: "Bedragen gecontroleerd met de order", soort: "vink", hint: "Er is na de verkoop een accessoire toegevoegd: controleer of het toe te betalen bedrag klopt met de bedragen op de order" });
+    if ((o.toevoegingen || []).some(t => t.status !== "ingetrokken")) add("Voorbereiding", { key: "bedragen_klopt", label: "Bedragen gecontroleerd met de order", soort: "vink", hint: "Er is na de verkoop een accessoire toegevoegd: controleer of het toe te betalen bedrag klopt met de bedragen op de order" });
     add("Voorbereiding", { key: "betaling", label: "Betaling gecontroleerd", soort: "vink", hint: o.te_betalen != null && o.te_betalen !== "" ? `Toe te betalen: € ${Number(o.te_betalen).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Ontvangen bankbetalingen" });
     add("Aflevering", { key: "afgeleverd", label: "Aflevering afgerond", soort: "actie", knop: "Aflevering afgerond" });
   }
@@ -327,6 +336,7 @@ function puntKlaar(o, punt) {
   /* na 30 dagen zijn de klantgegevens gewist; dat heropent fase 1 niet */
   if (o.gewist && punt.pad?.startsWith("klant.")) return true;
   if (punt.soort === "info" || punt.soort === "lijst" || punt.soort === "regels" || punt.soort === "klantsoort") return true;
+  if (punt.soort === "klaarmail") return klaarmailGedaan(o);
   if (punt.soort === "vink" || punt.soort === "actie" || punt.soort === "upload") return !!o.vink?.[punt.key];
   if (punt.soort === "janee") return typeof lees(o, punt.pad) === "boolean";
   if (punt.soort === "onderdelen") return (o.accessoires || []).every(a => a.besteld && a.verwacht);
@@ -458,24 +468,91 @@ function kaartStatus(o) {
 }
 
 /* ---------- timers voor contact met de klant ----------
-   Twee belmomenten: de helft van de wachttijd voorbij (verkoper), en 3 weken voor de
-   verwachte leverdatum (afleverspecialist; niet bij gebruikt en import). Wie de klant
-   bijpraat, legt vast of de datum blijft of welke nieuwe datum is afgesproken; daarmee
-   is dat belmoment klaar. */
+   Alleen bij een nieuwe auto die besteld moet worden (feedback Mark 2026-12-10): op de helft
+   van de opgegeven levertijd belt de verkoper met de stand van zaken, en 3 weken voor de
+   verwachte leverdatum nog een keer. Staat de auto op voorraad, hier of op een andere
+   vestiging, dan komt er geen beltaak; bij een auto op voorraad gaat 2 dagen voor de aflevering
+   de mail "uw auto staat klaar" (zie klaarmail). Is de auto binnen, dan vervalt de beltaak: de
+   afspraak voor de aflevering is dan het contact. Wie de klant bijpraat, legt vast of de datum
+   blijft of welke nieuwe datum is afgesproken; daarmee is dat belmoment klaar. */
 function verwachteDatum(o) { return o.afleverdatum || o.levertijd; }
 
 function contactTimer(o) {
-  if (o.vink?.afgeleverd) return null;
+  if (o.vink?.afgeleverd || o.vink?.binnen || o.concept) return null;
+  if (o.type !== "nieuw" || o.voorraad !== "bestelling") return null;
   const eind = verwachteDatum(o);
   if (!eind || !o.aangemaakt) return null;
   const gedaan = new Set((o.contact || []).flatMap(c => c.momenten || []));
   const start = o.aangemaakt.slice(0, 10);
   const totaal = dagenTot(eind) - dagenTot(start);
-  if (o.type === "nieuw" && dagenTot(eind) <= 21 && !gedaan.has("drieweken"))
-    return { soort: "drieweken", wie: "afleverspecialist", tekst: "Klant bijpraten, 3 weken voor levering" };
+  if (dagenTot(eind) <= 21 && !gedaan.has("drieweken"))
+    return { soort: "drieweken", wie: "verkoper", tekst: "Klant bellen, 3 weken voor de verwachte levering" };
   if (-dagenTot(start) >= totaal / 2 && !gedaan.has("helft") && !gedaan.has("drieweken"))
-    return { soort: "helft", wie: "verkoper", tekst: "Helft van de levertijd voorbij, klant bijpraten" };
+    return { soort: "helft", wie: "verkoper", tekst: "Klant bellen met de stand van zaken, helft van de levertijd voorbij" };
   return null;
+}
+
+/* Een contactmoment vastleggen, vanuit de order of vanuit het taakvenster. keuze: "blijft",
+   "nieuw" (met de nieuwe datum) of leeg. veld: welke datum er verschuift; standaard de
+   afleverdatum als die er is, anders de verwachte leverdatum. Geeft terug wat er veranderde. */
+function contactVastleggen(o, door, tekst, keuze, nieuw, veld) {
+  const timer = contactTimer(o);
+  veld = veld || (o.afleverdatum ? "afleverdatum" : "levertijd");
+  const oud = o[veld];
+  const op = nuMoment();
+  (o.contact ??= []).push({ op, door, tekst, momenten: timer ? [timer.soort, ...(timer.soort === "drieweken" ? ["helft"] : [])] : [] });
+  const viaAdministratie = veld === "afleverdatum" && keuze === "nieuw" && !!o.vink?.factuur;
+  if (keuze === "nieuw") {
+    o[veld] = nieuw;
+    o.log.push({ op, door, wat: `${veld === "afleverdatum" ? "Afleverdatum" : "Verwachte leverdatum"} na klantcontact: ${datumKortP(oud)} wordt ${datumKortP(nieuw)}${viaAdministratie ? ". Wijziging naar de administratie" : ""}` });
+  } else if (keuze === "blijft") {
+    o.log.push({ op, door, wat: `Na klantcontact: ${datumKortP(oud)} blijft staan` });
+  }
+  return { veld, oud, viaAdministratie };
+}
+
+/* ---------- mail aan de klant: uw auto staat klaar (feedback Mark 2026-12-10) ----------
+   Is de auto binnen en de afleverdatum gepland, dan krijgt de verkoper 2 dagen voor de
+   aflevering de taak om de mail te versturen of over te slaan (bijvoorbeeld bij een bedrijf
+   waar het er niet toe doet). Valt 2 dagen ervoor in het weekend, dan de vrijdag. De mail gaat
+   vanaf bydgroningen@ met de naam van de verkoper eronder; antwoorden komen bij de verkoper.
+   Verschuift de afleverdatum daarna, dan komt de taak terug voor de nieuwe datum. De tekst
+   staat ook in de edge function aflever-mail (wip/m365/edge-mail/index.ts): wijzig ze samen. */
+function klaarmailKan(o) { return !handel(o) && !o.concept && !o.gewist && !!o.vink?.binnen && !!o.afleverdatum && !!o.aflevertijd && !o.vink?.afgeleverd; }
+function klaarmailGedaan(o) { return !!o.klaarmail && o.klaarmail.datum === o.afleverdatum; }
+function klaarmailVanaf(o) { return wpDeadline(o); }
+function klaarmailTaak(o) {
+  return klaarmailKan(o) && !klaarmailGedaan(o) && dagenTot(klaarmailVanaf(o)) <= 0 && dagenTot(o.afleverdatum) >= 0;
+}
+/* De tekst is van Jasper (2026-12-10). Hij staat ook in wip/m365/edge-mail/klaarmail.ts: altijd samen wijzigen. */
+const KLAARMAIL_ADRES = { Groningen: "BYD Groningen (Koldingweg 29)" };
+const WEEKDAGEN_LANG = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
+const MAANDEN_LANG = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+function klaarmailAanhef(o) {
+  const k = o.klant || {};
+  const naam = String(k.naam || "").trim();
+  const aanhef = { "Dhr.": "heer", "Mevr.": "mevrouw", "Fam.": "familie" }[String(k.aanhef || "").trim()];
+  if (naam && aanhef) return `Beste ${aanhef} ${naam},`;
+  if (naam) return `Beste ${[String(k.voornaam || "").trim(), naam].filter(Boolean).join(" ")},`;
+  return "Beste relatie,";
+}
+function klaarmailInhoud(o, vestiging = "Groningen") {
+  const d = naarDatum(o.afleverdatum);
+  const dag = WEEKDAGEN_LANG[d.getDay()];
+  const datum = `${dag} ${d.getDate()} ${MAANDEN_LANG[d.getMonth()]}`;
+  const van = (o.aflevertijd || "").replace(":", "."), tot = (AFLEVERBLOKKEN[o.aflevertijd] || "").replace(":", ".");
+  const auto = autoNaam(o) || "nieuwe auto";
+  return {
+    onderwerp: `Uw ${auto} staat klaar`,
+    aanhef: klaarmailAanhef(o),
+    alineas: [
+      `Goed nieuws: uw ${auto} staat klaar! Op ${datum} om ${van} uur bent u van harte welkom bij ${KLAARMAIL_ADRES[vestiging] || "BYD " + vestiging} voor de aflevering. Wij kijken er enorm naar uit om de auto aan u over te dragen.`,
+      `We hebben tot ${tot} uur uitgebreid de tijd voor u gereserveerd. Om u alle aandacht te geven die u verdient, zodat we alles rustig kunnen uitleggen en al uw vragen kunnen beantwoorden, is het fijn als we om ${van} uur direct kunnen starten.`,
+      "Zijn er na afloop toch nog vragen of wilt u op een later moment nog iets doornemen? Dan plannen we daar natuurlijk graag een nieuw moment voor in."
+    ],
+    slot: `Tot ${dag}!`,
+    handtekening: ["Met vriendelijke groet,", "", o.verkoper || "", "BYD Zwolle-Groningen", "T: 050 549 5060", "www.adggroep.nl", "https://www.byd.com/nl"]
+  };
 }
 
 /* Auto's die nog niet binnen zijn. Oranje in de laatste helft van de levertijd of vanaf
@@ -582,12 +659,15 @@ function meldcode(o) { return (o.auto?.chassis || o.chassis || "").slice(-4).toU
 /* Vroegst mogelijke afleverdatum: auto binnen + werkdagen klaarmaken (standaard 6, de
    werkplaats kan dat tijdelijk aanpassen) + 2 werkdagen verkoop (feedback Mark 2026-11-09).
    Nog niet binnen gemeld, dan rekenen vanaf vandaag: je plant de datum bij binnenkomst.
-   Eerder kan alleen na akkoord van de werkplaats (vervroeging). */
+   Eerder kan alleen na akkoord van de werkplaats (vervroeging). Zonder werkplaats is er geen
+   wachttijd: elke datum vanaf vandaag kan. */
 const VERKOOP_DAGEN = 2;
 function vroegsteAflevering(o) {
   const vandaagIso = naarIso(vandaag());
+  /* zonder werkplaats hoef je geen werkdagen ertussen te rekenen (feedback Mark 2026-12-10) */
+  if (o.zonderWerkplaats) return vandaagIso;
   const binnen = o.vink?.binnen?.op?.slice(0, 10) || vandaagIso;
-  const naWerkplaats = plusWerkdagen(binnen, (o.zonderWerkplaats ? 0 : typeof wpDagen === "function" ? wpDagen() : 6) + VERKOOP_DAGEN);
+  const naWerkplaats = plusWerkdagen(binnen, (typeof wpDagen === "function" ? wpDagen() : 6) + VERKOOP_DAGEN);
   /* is de auto al lang binnen, dan heeft de verkoop nog altijd 2 werkdagen vanaf vandaag */
   const naVerkoop = plusWerkdagen(vandaagIso, VERKOOP_DAGEN);
   return naWerkplaats > naVerkoop ? naWerkplaats : naVerkoop;

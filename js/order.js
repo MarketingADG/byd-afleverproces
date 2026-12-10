@@ -36,7 +36,9 @@ function vastleggen() {
   conceptVastleggen(o.id);
   history.replaceState(null, "", `order.html?id=${o.id}${location.hash}`);
 }
-if (!o) hoofd.innerHTML = `<p>Deze order bestaat niet (meer). <a href="${startpagina(ik.rol)}">Terug</a></p>`;
+/* terug naar de pagina waar je de order opende (feedback Mark 2026-12-10), niet altijd de startpagina */
+const terug = terugDoel(ik);
+if (!o) hoofd.innerHTML = `<p>Deze order bestaat niet (meer). <a href="${terug.href}">Terug</a></p>`;
 
 function nrUit(s) { return s === "ott" ? "ott" : Number(s); }
 const lopend = s => s === "oranje" || s === "rood";
@@ -193,6 +195,17 @@ function puntHtml(p, mag) {
       labelFor = false;
       break;
     }
+    case "klaarmail": {
+      /* de mail "uw auto staat klaar": status hier, versturen of overslaan in het venster (ui.js) */
+      labelFor = false;
+      const km = o.klaarmail, gedaan = klaarmailGedaan(o), verstuurd = gedaan && km.status === "verstuurd";
+      if (verstuurd) meta = `Verstuurd door ${km.door}, ${tijdstip(km.op)}.`;
+      else if (gedaan) meta = `Overgeslagen door ${km.door}, ${tijdstip(km.op)}.`;
+      else if (!klaarmailKan(o)) meta = "Optioneel. Kan zodra de auto binnen is en de afleverdatum met tijdsblok gepland staat.";
+      else meta = `Optioneel. Vanaf ${datumKort(klaarmailVanaf(o))}, 2 dagen voor de aflevering, staat dit als taak bij ${o.verkoper}. Eerder versturen kan hier.`;
+      if (klaarmailKan(o) && (mag || verstuurd)) ctl = `<button type="button" class="knop" id="${id}" data-klaarmail="1">${verstuurd ? "Bekijken" : gedaan ? "Alsnog versturen" : "Bekijken en versturen"}</button>`;
+      break;
+    }
     case "tekstvak": {
       breed = true;
       const w = lees(o, p.pad);
@@ -299,12 +312,13 @@ function puntHtml(p, mag) {
   if (p.key === "afleverdatum" && !vast) {
     const vr = o.vervroeging;
     meta = o.zonderWerkplaats
-      ? `Vroegst ${datumKort(vroegsteAflevering(o))}: ${o.vink.binnen ? "binnen" : "vanaf binnenkomst"} plus ${VERKOOP_DAGEN} werkdagen verkoop. Zonder werkplaats.`
+      ? "Zonder werkplaats: je kiest de datum vrij, er zitten geen werkdagen tussen."
       : `Vroegst ${datumKort(vroegsteAflevering(o))}: ${o.vink.binnen ? "binnen" : "vanaf binnenkomst"} plus ${wpDagen()} werkdagen werkplaats plus ${VERKOOP_DAGEN} werkdagen verkoop. Eerder kan alleen als de werkplaats akkoord geeft.`;
     if (vr?.status === "open") metaRood = `Aangevraagd bij de werkplaats: ${datumKort(vr.datum)}, ${blokTekst(vr.blok)}. De afleverdatum blijft open tot de werkplaats akkoord geeft of afwijst.`;
     else if (vr?.status === "afgewezen" && !o.afleverdatum) metaRood = `De werkplaats heeft ${datumKort(vr.datum)} afgewezen${vr.reactie ? `: ${vr.reactie}` : ""}. Kies een datum vanaf ${datumKort(vroegsteAflevering(o))}.`;
     else if (vr?.status === "akkoord" && o.afleverdatum === vr.datum) meta = `Eerder afleveren goedgekeurd door ${vr.beoordeeldDoor}.`;
-    if (mag && vr?.status !== "open") {
+    if (vr?.status === "open" && mag) { breed = true; onder = `<button type="button" class="knop link" id="vv_intrekken">Aanvraag intrekken</button>`; }
+    if (mag && vr?.status !== "open" && !o.zonderWerkplaats) {
       breed = true;
       onder = `<details class="vervroeg"><summary>Eerder nodig? Vraag het de werkplaats</summary><div class="wijziging">
         <label class="vh" for="vv_datum">Gewenste afleverdatum</label><input id="vv_datum" class="invoer half" type="date" min="${plusDagen(naarIso(vandaag()), 1)}" max="${plusDagen(vroegsteAflevering(o), -1)}">
@@ -496,11 +510,12 @@ function zijHtml() {
           <label class="vh" for="re_${m.id}">Reactie</label>
           <textarea id="re_${m.id}" name="tekst" class="invoer" placeholder="${aanZet === "verkoper" ? "Je reactie komt direct in de takenlijst van de serviceadviseur" : "Antwoord aan de verkoper"}"></textarea>
           <div class="rij-knoppen"><button class="knop">Reageren</button>${magOplossen(m) ? `<button type="button" class="knop" data-opgelost="${m.id}">Opgelost</button>` : ""}</div>
-        </form>` : "");
+        </form>` : "")
+        + (aanZet === "verkoper" && !magNu && magOplossen(m) ? `<div class="meta"><button type="button" class="knop link" data-intrekken="${m.id}">Vraag intrekken</button></div>` : "");
     }
     return `<div class="item ${m.open ? "" : "af"}"><div class="tekst">${esc(m.tekst)}</div>
       <div class="meta"><span>Fase ${faseLabel(m.fase)} · ${esc(m.auteur)}, ${tijdstip(m.op)}${m.auteurRol === "serviceadviseur" ? " · werkplaats" : ""}</span></div>
-      ${reacties}${voet}</div>`;
+      ${reacties}${m.ingetrokken ? `<div class="meta">Ingetrokken door ${esc(m.ingetrokken.door)}, ${tijdstip(m.ingetrokken.op)}.</div>` : ""}${voet}</div>`;
   };
 
   /* toevoegingen: de klant wil er na de verkoop nog iets bij (feedback Mark, punt 4) */
@@ -508,7 +523,8 @@ function zijHtml() {
   const magToevoegen = ["verkoper", "afleverspecialist", "manager"].includes(ik.rol) && !o.concept && !o.vink.afgeleverd;
   const toevoegingItem = t => {
     let st = "";
-    if (t.status === "nieuw") st = `<div class="meta">Wacht op ${esc(persoonVanRol(o, "serviceadviseur"))}: past dit vóór de aflevering?</div>`;
+    if (t.status === "nieuw") st = `<div class="meta">Wacht op ${esc(persoonVanRol(o, "serviceadviseur"))}: past dit vóór de aflevering?${magToevoegen ? ` <button type="button" class="knop link" data-toe-intrekken="${t.id}">Intrekken</button>` : ""}</div>`;
+    if (t.status === "ingetrokken") st = `<div class="meta">Ingetrokken${t.ingetrokken ? ` door ${esc(t.ingetrokken.door)}, ${tijdstip(t.ingetrokken.op)}` : ""}.</div>`;
     if (t.status === "past") st = `<div class="meta">Past vóór de aflevering. Bevestigd door ${esc(t.beoordeeldDoor)}, ${tijdstip(t.beoordeeldOp)}.</div>`;
     if (t.status === "past-niet") {
       const vroegst = vroegsteNaGereed(t.gereed);
@@ -579,8 +595,8 @@ function teken() {
 
   hoofd.innerHTML = `
     <div class="order-kop">
-      <a class="terug" href="${startpagina(ik.rol)}">${icoon("pijl-links", 16)}${MENU[MENU_PER_ROL[ik.rol][0]][1]}</a>
-      <div class="order-titel"><h1>${esc(klantNaam(o))}</h1>${o.concept ? pil("grijs", nieuw ? "Niet opgeslagen" : "Concept") : pil(status, klaar ? "Afgeleverd" : STATUS_TEKST[status])}${o.fleet ? pil("grijs", "Fleetorder") : ""}
+      <a class="terug" href="${terug.href}">${icoon("pijl-links", 16)}${terug.titel}</a>
+      <div class="order-titel"><h1>${esc(klantNaam(o))}</h1>${o.concept ? pil("grijs", nieuw ? "Niet opgeslagen" : "Concept") : pil(status, klaar ? "Afgeleverd" : STATUS_TEKST[status])}${o.fleet ? pil("grijs", "Fleetorder") : ""}${o.zonderWerkplaats ? pil("grijs", "Zonder werkplaats") : ""}
         <span class="order-acties">${magKopieren ? `<button type="button" class="knop link" id="kopieren">Kopiëren voor fleetorder</button>` : ""}
         ${magVerwijderen ? `<button type="button" class="knop link verwijder" id="verwijderen">${nieuw ? "Niet opslaan" : `${o.concept ? "Concept" : "Order"} verwijderen`}</button>` : ""}</span></div>
       <p class="order-sub">${esc([autoNaam(o) || "Model nog kiezen", o.auto.kenteken || (meldcode(o) ? "meldcode " + meldcode(o) : ""), o.type === "nieuw" ? "" : TYPES[o.type]].filter(Boolean).join(" · "))}</p>
@@ -588,6 +604,7 @@ function teken() {
         ${feit("Verkoper", esc(o.verkoper))}
         ${feit("Order", esc(o.ordernummer || "Nog geen nummer"))}
         ${o.bron === "offertemodule" ? feit("Offerte", esc(o.id)) : ""}
+        ${feit("VIN", o.auto.chassis ? `<span title="${esc(o.auto.chassis)}">${esc(o.auto.chassis)}</span>` : "Nog niet bekend")}
         ${feit("Levertijd", o.levertijd ? datumKort(o.levertijd) : "Nog invullen")}
         ${feit("Aflevering", o.afleverdatum ? datumKort(o.afleverdatum) + (o.aflevertijd ? ", " + o.aflevertijd.replace(":", ".") : "") : "Nog niet gepland")}
         ${feit("Te betalen", o.te_betalen != null && o.te_betalen !== "" ? bedrag(o.te_betalen) : "Nog invullen")}
@@ -596,7 +613,7 @@ function teken() {
       ${wachtOpVerkoper(o).length ? `<div class="melding rood"><b>De werkplaats kan niet verder.</b> ${wachtOpVerkoper(o).length === 1 ? "Een opmerking van de werkplaats wacht" : wachtOpVerkoper(o).length + " opmerkingen van de werkplaats wachten"} op een reactie van ${esc(o.verkoper)}, zie Open punten.</div>` : ""}
       ${o.vaOpnieuw ? `<div class="melding rood"><b>De mail naar VA is niet verstuurd</b> (${esc(o.vaOpnieuw.soort)}). <button type="button" class="knop" id="va_opnieuw">Opnieuw versturen</button></div>` : ""}
       ${toevoegingProbleem(o) ? `<div class="melding rood"><b>De afleverdatum past niet meer.</b> Door de toevoeging is de auto pas ${datumKort(toevoegingProbleem(o).gereed)} klaar; vroegste aflevering ${datumKort(vroegsteNaGereed(toevoegingProbleem(o).gereed))}. Wijzig de datum in fase 3 of stel de aflevering uit in fase 5.</div>` : ""}
-      ${o.uitgesteld && !o.uitgesteld.verwerkt ? `<div class="melding oranje">Aflevering uitgesteld door ${esc(o.uitgesteld.door)}: was ${datumKort(o.uitgesteld.van)}, wordt ${datumKort(o.afleverdatum)}${o.uitgesteld.reden ? `. Reden: ${esc(o.uitgesteld.reden)}` : ""}. De administratie heeft een melding.</div>` : ""}
+      ${o.uitgesteld && !o.uitgesteld.verwerkt && !o.vink.afgeleverd ? `<div class="melding oranje">Aflevering uitgesteld door ${esc(o.uitgesteld.door)}: was ${datumKort(o.uitgesteld.van)}, wordt ${datumKort(o.afleverdatum)}${o.uitgesteld.reden ? `. Reden: ${esc(o.uitgesteld.reden)}` : ""}. VA heeft de nieuwe datum per mail.</div>` : ""}
       ${wis ? `<div class="melding">Klantgegevens gaan er op ${datumKort(wis)} uit, 30 dagen na aflevering. ${o.nps != null ? `NPS ${o.nps}, review ${o.review} van 5.` : `NPS en review komen vanaf ${datumKort(npsDatum(o))} binnen.`}</div>` : ""}
     </div>
     <nav class="stappen" aria-label="Fases">${stappen.map((f, i) => {
@@ -762,6 +779,13 @@ function kopieVenster() {
    verdwijnt met de klantgegevens, 30 dagen na de aflevering. In de order staat alleen wie,
    wanneer en de bestandsnaam. */
 const BESTAND_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+/* per soort bestand: hoe het heet in meldingen en logboek, en onder welke naam het in de order
+   staat. Het leaseformulier krijgt een vaste naam: de bestandsnaam van de leasemaatschappij
+   bevat vaak de klantnaam en die hoort na 30 dagen niet in de order achter te blijven. */
+const BESTAND_SOORT = {
+  contract: { naam: "Getekend contract", kort: "Contract", tip: "scan het contract als pdf" },
+  berijdersformulier: { naam: "Afleverformulier leasemaatschappij", kort: "Formulier", tip: "bewaar het formulier als pdf", vast: "afleverformulier-lease" }
+};
 const BESTAND_MAX = 8 * 1024 * 1024;
 let uploadBezig = false;
 
@@ -777,21 +801,23 @@ function alsBase64(bestand) {
 async function uploadBestand(key, bestand) {
   if (uploadBezig) return;
   if (!BESTAND_TYPES.includes(bestand.type)) { toast("Upload een pdf, jpg of png. Een foto van de iPhone (heic) kun je eerst als pdf of jpg bewaren.", "rood"); return; }
-  if (bestand.size > BESTAND_MAX) { toast(`Het bestand is ${(bestand.size / 1048576).toFixed(1).replace(".", ",")} MB. Maximaal 8 MB; scan het contract als pdf.`, "rood"); return; }
+  const soort = BESTAND_SOORT[key] || BESTAND_SOORT.contract;
+  if (bestand.size > BESTAND_MAX) { toast(`Het bestand is ${(bestand.size / 1048576).toFixed(1).replace(".", ",")} MB. Maximaal 8 MB; ${soort.tip}.`, "rood"); return; }
+  const naam = soort.vast ? `${soort.vast}.${{ "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png" }[bestand.type]}` : bestand.name;
   uploadBezig = true;
   /* het bestand hoort bij een order in de database: een nieuwe order wordt daarom nu een concept */
   const werdConcept = nogNietOpgeslagen();
   vastleggen();
-  toast(werdConcept ? "Order opgeslagen als concept, contract uploaden..." : "Contract uploaden...");
+  toast(werdConcept ? `Order opgeslagen als concept, ${soort.kort.toLowerCase()} uploaden...` : `${soort.kort} uploaden...`);
   try {
     bewaar(orders);
     await wachtOpOpslaan();
     await rpc("aflever_bestand_opslaan", {
-      p_token: sessieToken(), p_dossier: o.id, p_soort: key, p_naam: bestand.name, p_mime: bestand.type, p_inhoud: await alsBase64(bestand)
+      p_token: sessieToken(), p_dossier: o.id, p_soort: key, p_naam: naam, p_mime: bestand.type, p_inhoud: await alsBase64(bestand)
     });
     const vervangen = !!o.vink[key]?.bestand;
-    wijzig(() => { o.vink[key] = { door: ik.naam, op: nu(), bestand: bestand.name }; }, `Getekend contract ${vervangen ? "vervangen" : "geüpload"}: ${bestand.name}`);
-    toast("Contract staat in de order.", "groen");
+    wijzig(() => { o.vink[key] = { door: ik.naam, op: nu(), bestand: naam }; }, `${soort.naam} ${vervangen ? "vervangen" : "geüpload"}: ${naam}`);
+    toast(`${soort.kort} staat in de order.`, "groen");
   } catch (e) {
     toast(`Uploaden mislukt: ${/fetch|network/i.test(e.message) ? "geen verbinding" : e.message}. Probeer het opnieuw.`, "rood");
   } finally {
@@ -806,7 +832,7 @@ async function openBestand(key, knop, dossier = o.id) {
   knop.disabled = true; knop.textContent = "Openen...";
   try {
     const rij = (await rpc("aflever_bestand_ophalen", { p_token: sessieToken(), p_dossier: dossier, p_soort: key }))?.[0];
-    if (!rij) throw new Error("Het contract staat niet (meer) in de module");
+    if (!rij) throw new Error("Het bestand staat niet (meer) in de module");
     const bytes = Uint8Array.from(atob(rij.inhoud.replace(/\s/g, "")), c => c.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: rij.mime }));
     if (venster) venster.location.href = url;
@@ -898,6 +924,25 @@ hoofd.addEventListener("click", e => {
     teken(); return;
   }
   if (d.openBestand) { openBestand(d.openBestand, t, d.van || o.id); return; }
+  if (d.klaarmail) { klaarmailVenster(o, ik, teken); return; }
+  /* wie de vraag stelde, kan hem intrekken: het probleem heeft zich dan vanzelf opgelost (feedback Mark 2026-12-10) */
+  if (d.intrekken) {
+    const m = o.opmerkingen.find(x => x.id == d.intrekken);
+    wijzig(() => { m.open = false; m.ingetrokken = { door: ik.naam, op: nu() }; }, m.auteurRol === "serviceadviseur" ? "Opmerking van de werkplaats ingetrokken" : "Open punt ingetrokken");
+    toast(m.auteurRol === "serviceadviseur" ? `Ingetrokken. De taak verdwijnt bij ${o.verkoper} en de werkplaats kan verder.` : "Ingetrokken.", "groen");
+    return;
+  }
+  if (d.toeIntrekken) {
+    const toe = o.toevoegingen.find(x => x.id == d.toeIntrekken);
+    wijzig(() => { toe.status = "ingetrokken"; toe.ingetrokken = { door: ik.naam, op: nu() }; }, `Toevoeging ingetrokken: ${toe.tekst}`);
+    toast(`Ingetrokken. ${persoonVanRol(o, "serviceadviseur")} hoeft hem niet meer te beoordelen.`, "groen");
+    return;
+  }
+  if (t.id === "vv_intrekken") {
+    wijzig(() => { delete o.vervroeging; }, "Aanvraag eerder afleveren ingetrokken");
+    toast("Ingetrokken. De werkplaats hoeft de aanvraag niet meer te beoordelen.", "groen");
+    return;
+  }
   if (d.klantsoort) { wijzig(() => zet(o, "klant.soort", d.klantsoort), `Klant: ${KLANTSOORTEN[d.klantsoort].toLowerCase()}`); return; }
   if (d.janee) { wijzig(() => zet(o, d.janee, d.w === "1"), `${d.label}: ${d.w === "1" ? "ja" : "nee"}`); return; }
   if (d.vink) {
@@ -953,7 +998,7 @@ hoofd.addEventListener("click", e => {
     wijzig(() => {
       o.uitgesteld = { van: o.afleverdatum, vanTijd: o.aflevertijd, naar: datum, reden, door: ik.naam, op: nu() };
       o.afleverdatum = datum; o.aflevertijd = blok;
-    }, `Aflevering uitgesteld: ${van} wordt ${datumKort(datum)}, ${blokTekst(blok)}${reden ? `. Reden: ${reden}` : ""}. Melding naar de administratie`);
+    }, `Aflevering uitgesteld: ${van} wordt ${datumKort(datum)}, ${blokTekst(blok)}${reden ? `. Reden: ${reden}` : ""}. Mail naar de administratie`);
     stuurVa("uitstel", "", "", reden).then(ok => ok && toast(`Uitgesteld naar ${datumKort(datum)}. VA en adoornweerd@ hebben de nieuwe datum en de reden; de agenda schuift vanzelf mee.`, "groen"));
     return;
   }
@@ -1007,7 +1052,7 @@ hoofd.addEventListener("click", e => {
   if (t.id === "verwijderen" && nogNietOpgeslagen()) {
     if (onbewaardGewijzigd && !confirm("Deze order is nog niet opgeslagen. Wat je hebt ingevuld is dan weg. Toch weggaan?")) return;
     onbewaardWeggooien();
-    location.href = startpagina(ik.rol);
+    location.href = terug.href;
     return;
   }
   if (t.id === "verwijderen") {
@@ -1016,7 +1061,7 @@ hoofd.addEventListener("click", e => {
     if (!confirm(`Echt verwijderen? ${o.concept ? "Het concept" : "De order"} en het logboek verdwijnen. Dit kun je niet terugdraaien.`)) return;
     orders.splice(orders.indexOf(o), 1);
     bewaar(orders);
-    wachtOpOpslaan().then(() => { location.href = startpagina(ik.rol); });
+    wachtOpOpslaan().then(() => { location.href = terug.href; });
   }
   if (t.id === "log_meer") { heelLogboek = true; teken(); }
 });
@@ -1055,20 +1100,11 @@ hoofd.addEventListener("submit", e => {
     const keuze = fd.get("datum_keuze");
     const nieuw = fd.get("nieuwe_datum");
     if (keuze === "nieuw" && !nieuw) { toast("Vul de nieuwe datum in die je met de klant hebt afgesproken."); document.getElementById("nieuwe_datum").focus(); return; }
-    const timer = contactTimer(o);
     const veld = o.afleverdatum ? "afleverdatum" : "levertijd";
     const oud = o[veld];
     const viaAdministratie = veld === "afleverdatum" && keuze === "nieuw" && !!o.vink.factuur;
     if (veld === "afleverdatum" && keuze === "nieuw" && nieuw < oud && datumTeVroeg(o, nieuw)) { toast(`Vroegst mogelijk is ${datumKort(vroegsteAflevering(o))}. Eerder kan alleen met akkoord van de werkplaats.`, "rood"); return; }
-    wijzig(() => {
-      o.contact.push({ op: nu(), door: ik.naam, tekst, momenten: timer ? [timer.soort, ...(timer.soort === "drieweken" ? ["helft"] : [])] : [] });
-      if (keuze === "nieuw") {
-        o[veld] = nieuw;
-        o.log.push({ op: nu(), door: ik.naam, wat: `${veld === "afleverdatum" ? "Afleverdatum" : "Verwachte leverdatum"} na klantcontact: ${datumKort(oud)} wordt ${datumKort(nieuw)}${viaAdministratie ? ". Wijziging naar de administratie" : ""}` });
-      } else if (keuze === "blijft") {
-        o.log.push({ op: nu(), door: ik.naam, wat: `Na klantcontact: ${datumKort(oud)} blijft staan` });
-      }
-    }, "Contactmoment vastgelegd");
+    wijzig(() => contactVastleggen(o, ik.naam, tekst, keuze, nieuw, veld), "Contactmoment vastgelegd");
     toast(keuze === "nieuw" ? `Vastgelegd. Nieuwe verwachte datum: ${datumKort(nieuw)}.${viaAdministratie ? " De factuur was al aangevraagd, dus de wijziging gaat per mail naar VA." : ""}` : "Contactmoment vastgelegd.");
     if (viaAdministratie) stuurVa("wijziging", datumKort(oud), datumKort(nieuw), tekst);
   }

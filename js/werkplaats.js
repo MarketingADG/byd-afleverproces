@@ -67,7 +67,8 @@ function tekenWeek() {
   document.getElementById("week").innerHTML = dagen.map(d => {
     /* wat te laat is en nog niet klaar, schuift mee naar vandaag */
     const hier = metDeadline.filter(o => wpDeadline(o) === d || (d === vandaagIso && wpDeadline(o) < d && werkplaatsStatus(o) !== "groen"))
-      .sort((a, b) => wpMoment(a).localeCompare(wpMoment(b)));
+      /* wat WP-klaar is (groen) staat onderaan de dag: daar hoeft niets meer aan (feedback Mark 2026-12-10) */
+      .sort((a, b) => (werkplaatsStatus(a) === "groen") - (werkplaatsStatus(b) === "groen") || wpMoment(a).localeCompare(wpMoment(b)));
     hier.forEach(o => inBeeld.add(o.id));
     return `<section class="week-dag ${d === vandaagIso ? "vandaag" : ""}">
       <h2>${datumKort(d)}${d === vandaagIso ? " · vandaag" : ""}</h2>
@@ -104,8 +105,8 @@ function tekenTaken() {
       }).join("")}${wachtend.map(({ o, m }) => `
         <div class="taak met-knop"><span class="stip st-grijs"></span>
           <div><a class="wie" href="order.html?id=${o.id}#fase-${m.fase}">${esc(klantNaam(o))}</a><div class="sub">Jouw opmerking: ${esc(m.tekst)}</div></div>
-          <div class="wat"><div class="kop">Wacht op reactie van ${esc(o.verkoper)}</div><div class="sub">Staat in zijn takenlijst; verder werken kan daarna</div></div>
-          <span></span></div>`).join("")}</div>
+          <div class="wat"><div class="kop">Wacht op reactie van ${esc(o.verkoper)}</div><div class="sub">Staat in zijn takenlijst; verder werken kan daarna. Al opgelost? Trek hem in</div></div>
+          <button type="button" class="knop" data-intrekken-vraag="${o.id}|${m.id}">Intrekken</button></div>`).join("")}</div>
     </section>` : "";
 
   /* toevoegingen van de verkoop: past het vóór de afleverdatum, of wordt de auto later klaar? */
@@ -232,7 +233,7 @@ function vensterHtml(o) {
     ${(o.werkplaatsregels || []).length ? `<h3>Regels van de verkoop</h3><ul class="od-ul">${o.werkplaatsregels.map(r => `<li><span class="stip st-grijs"></span>${esc(r)}</li>`).join("")}</ul>` : ""}
     <h3>Onderdelen</h3>
     ${o.accessoires.length ? `<ul class="od-ul">${o.accessoires.map(a => `<li><span class="stip st-${a.binnen ? "groen" : a.besteld ? "oranje" : "rood"}"></span>${esc(a.naam)}: ${a.binnen ? "binnen" : a.besteld ? `besteld${a.verwacht ? ", verwacht " + datumKort(a.verwacht) : ""}` : "niet besteld"}</li>`).join("")}</ul>` : `<p class="zij-leeg">Geen onderdelen in de order.</p>`}
-    ${open.length ? `<h3>Open punten</h3><ul class="od-ul">${open.map(m => `<li>${esc(m.tekst)}${vraagAanZet(m) === "verkoper" ? ` — wacht op ${esc(o.verkoper)}` : ""}</li>`).join("")}</ul>` : ""}
+    ${open.length ? `<h3>Open punten</h3><ul class="od-ul">${open.map(m => `<li>${esc(m.tekst)}${vraagAanZet(m) === "verkoper" ? `, wacht op ${esc(o.verkoper)} <button type="button" class="knop link" data-intrekken-vraag="${o.id}|${m.id}">Intrekken</button>` : ""}</li>`).join("")}</ul>` : ""}
     <form class="zij-form wp-opmerking" id="wp_opmerking">
       <label class="veld-lbl" for="wp_opm_tekst">Opmerking aan de verkoper</label>
       <textarea id="wp_opm_tekst" class="invoer" placeholder="Bijvoorbeeld: op de order staat beschadiging bijlakken, welke plek?"></textarea>
@@ -280,6 +281,7 @@ venster.addEventListener("click", e => {
   const o = orders.find(x => x.id === openId);
   if (b.dataset.vink && b.getAttribute("aria-disabled") !== "true") { zetVink(o, b.dataset.vink, true); openVenster(o.id); }
   if (b.dataset.terug) { zetVink(o, b.dataset.terug, false); openVenster(o.id); }
+  if (b.dataset.intrekkenVraag) { trekVraagIn(b.dataset.intrekkenVraag); openVenster(o.id); }
   if (b.dataset.laden) {
     const was = faseStatus(o, 4);
     o.geladen = b.dataset.laden;
@@ -311,8 +313,22 @@ function beoordeelToevoeging(id, tid, gereed) {
   tekenWeek(); tekenTaken();
 }
 
+/* de werkplaats trekt een eigen vraag in: het probleem heeft zich vanzelf opgelost (feedback Mark 2026-12-10) */
+function trekVraagIn(waarde) {
+  const [id, mid] = waarde.split("|");
+  const o = orders.find(x => x.id === id);
+  const m = o.opmerkingen.find(x => x.id == mid);
+  m.open = false; m.ingetrokken = { door: ik.naam, op: nu() };
+  o.log.push({ op: nu(), door: ik.naam, wat: "Opmerking van de werkplaats ingetrokken" });
+  bewaar(orders);
+  toast(`Ingetrokken. De taak verdwijnt bij ${o.verkoper}.`, "groen");
+  tekenWeek(); tekenTaken();
+  return o;
+}
+
 opDocument("click", e => {
   const b = e.target.closest("button"); if (!b || venster.contains(b)) return;
+  if (b.dataset.intrekkenVraag) { trekVraagIn(b.dataset.intrekkenVraag); return; }
   if (b.dataset.open) openVenster(b.dataset.open);
   if (b.dataset.ingepland) zetVink(orders.find(o => o.id === b.dataset.ingepland), "wp_ingepland", true);
   if (b.dataset.week) { weekVerschil = b.dataset.week === "0" ? 0 : weekVerschil + Number(b.dataset.week); tekenWeek(); }

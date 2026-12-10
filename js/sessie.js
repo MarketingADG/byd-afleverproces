@@ -31,7 +31,7 @@ const SESSIE_SLEUTEL = "byd-afleverproces-sessie";
 function sessieToken() {
   try { return JSON.parse(localStorage.getItem(SESSIE_SLEUTEL))?.token || null; } catch (e) { return null; }
 }
-function sessieWeg() { try { localStorage.removeItem(SESSIE_SLEUTEL); sessionStorage.removeItem("byd-ik"); sessionStorage.removeItem("byd-werkrol"); } catch (e) { } }
+function sessieWeg() { try { localStorage.removeItem(SESSIE_SLEUTEL); sessionStorage.removeItem("byd-ik"); sessionStorage.removeItem("byd-werkrol"); sessionStorage.removeItem("byd-terug"); } catch (e) { } }
 
 function naarLogin(melding) {
   const hier = location.pathname.split("/").pop() + location.search + location.hash;
