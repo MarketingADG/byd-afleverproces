@@ -32,7 +32,9 @@ function acties(o) {
   if (premieRegKnelt(o)) a.push({ kleur: dagenTot(premieRegistratie(o)) < 0 ? "rood" : "oranje", wat: `Kenteken uiterlijk ${datumKort(premieRegistratie(o))} op naam voor de premie`, fase: 3 });
   if (o.type === "nieuw" && v.binnen && !v.kent_aangevraagd && !o.auto.kenteken) a.push({ kleur: "oranje", wat: "Kenteken aanvragen", fase: 3 });
   if (o.type === "nieuw" && v.kent_aangevraagd && !o.auto.kenteken && kentekenTaakOpen(o)) a.push({ kleur: faseStatus(o, 3) === "rood" ? "rood" : "oranje", wat: "Kenteken toevoegen (kijk in de mail van Kirpestein)", fase: 3 });
-  if (v.binnen && !o.afleverdatum) a.push({ kleur: "oranje", wat: "Afleverdatum plannen", fase: 3 });
+  /* eerder afleveren: afgewezen is een actie voor de verkoper, een open aanvraag ligt bij de werkplaats */
+  if (vervroegingAfgewezen(o)) a.push({ kleur: "rood", wat: `Eerder afleveren gaat niet lukken${o.vervroeging.reactie ? `: ${o.vervroeging.reactie}` : ""}. Kies een datum vanaf ${datumKort(vroegsteAflevering(o))}`, fase: o.concept ? 1 : 3 });
+  else if (v.binnen && !o.afleverdatum && !vervroegingOpen(o)) a.push({ kleur: "oranje", wat: "Afleverdatum plannen", fase: 3 });
   if (o.auto.kenteken && o.afleverdatum && !v.factuur && !handel(o)) a.push({ kleur: o.afleverdatum && dagenTot(o.afleverdatum) <= 8 ? "rood" : "oranje", wat: "Afleverdatum bevestigen en factuur aanvragen", fase: 3 });
   if (o.bnp && !v.bnp_contract && o.afleverdatum && dagenTot(o.afleverdatum) <= 7) a.push({ kleur: "oranje", wat: "BNP-contract nog niet binnen", fase: 5 });
   return a;

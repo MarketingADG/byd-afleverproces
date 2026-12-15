@@ -76,7 +76,7 @@ function blok(o, rij, i) {
       ${kleur === "rood" ? `<div class="reden">${esc(waaromTeLaat(o, FASES.find(f => faseStatus(o, f.nr) === "rood").nr))}</div>` : ""}
       ${wachtOpVerkoper(o).length ? `<div class="reden">Werkplaats wacht op reactie van ${esc(o.verkoper.split(" ")[0])}</div>` : ""}
       ${toevoegingProbleem(o) ? `<div class="reden">Toevoeging: nieuwe afleverdatum nodig, vroegst ${datumKort(vroegsteNaGereed(toevoegingProbleem(o).gereed))}</div>` : ""}
-      <div class="b3"><span class="datum">${o.afleverdatum ? `Aflevering ${datumKort(o.afleverdatum)}${uur(o.aflevertijd)}` : "Afleverdatum nog vastleggen"}</span>${bel}${iconen(o)}</div>`;
+      <div class="b3"><span class="datum">${o.afleverdatum ? `Aflevering ${datumKort(o.afleverdatum)}${uur(o.aflevertijd)}` : vervroegingOpen(o) ? `Eerder afleveren aangevraagd: ${datumKort(o.vervroeging.datum)}` : "Afleverdatum nog vastleggen"}</span>${bel}${iconen(o)}</div>`;
     onder = `${delenBalk(delen, "Verkoop en aflevering")}<div class="b4">${esc(nuTekst)}</div>`;
   }
   if (rij === 3) {

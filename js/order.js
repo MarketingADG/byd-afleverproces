@@ -105,7 +105,8 @@ function puntHtml(p, mag) {
   const vast = !!o.vink.factuur && ["afleverdatum", "aflevertijd"].includes(p.key);
   const magWijzigen = mag && vast;
   if (vast) mag = false;
-  const klaar = puntKlaar(o, p);
+  /* een datum die nog volgt (aanvraag bij de werkplaats) telt mee voor het opslaan, maar krijgt geen vinkje */
+  const klaar = puntKlaar(o, p) && !(p.volgt && !lees(o, p.pad));
   const id = `p_${p.key}`;
   const v = o.vink[p.key];
   const lbl = esc(p.label);
@@ -314,7 +315,7 @@ function puntHtml(p, mag) {
     meta = o.zonderWerkplaats
       ? "Zonder werkplaats: je kiest de datum vrij, er zitten geen werkdagen tussen."
       : `Vroegst ${datumKort(vroegsteAflevering(o))}: ${o.vink.binnen ? "binnen" : "vanaf binnenkomst"} plus ${wpDagen()} werkdagen werkplaats plus ${VERKOOP_DAGEN} werkdagen verkoop. Eerder kan alleen als de werkplaats akkoord geeft.`;
-    if (vr?.status === "open") metaRood = `Aangevraagd bij de werkplaats: ${datumKort(vr.datum)}, ${blokTekst(vr.blok)}. De afleverdatum blijft open tot de werkplaats akkoord geeft of afwijst.`;
+    if (vr?.status === "open") metaRood = `Aangevraagd bij de werkplaats: ${datumKort(vr.datum)}, ${blokTekst(vr.blok)}. ${o.concept ? "Opslaan kan al" : "De order loopt door"}: keurt de werkplaats goed, dan staat deze datum er vanzelf in. Bij afkeuren krijg je een taak.`;
     else if (vr?.status === "afgewezen" && !o.afleverdatum) metaRood = `De werkplaats heeft ${datumKort(vr.datum)} afgewezen${vr.reactie ? `: ${vr.reactie}` : ""}. Kies een datum vanaf ${datumKort(vroegsteAflevering(o))}.`;
     else if (vr?.status === "akkoord" && o.afleverdatum === vr.datum) meta = `Eerder afleveren goedgekeurd door ${vr.beoordeeldDoor}.`;
     if (vr?.status === "open" && mag) { breed = true; onder = `<button type="button" class="knop link" id="vv_intrekken">Aanvraag intrekken</button>`; }
@@ -370,7 +371,7 @@ function puntHtml(p, mag) {
 }
 
 function actieGeblokt(key) {
-  if (key === "binnen" && !(o.afleverdatum && o.aflevertijd)) return "Plan eerst de afleverdatum en het tijdsblok. Die leg je vast bij binnenkomst.";
+  if (key === "binnen" && !(o.afleverdatum && o.aflevertijd) && !vervroegingOpen(o)) return "Plan eerst de afleverdatum en het tijdsblok. Die leg je vast bij binnenkomst.";
   if (key === "factuur" && handel(o)) {
     const open = openPunten(o, 1).filter(p => p.key !== "factuur");
     if (open.length) return `Vul eerst in: ${open.slice(0, 4).map(p => eersteKlein(p.label)).join(", ")}${open.length > 4 ? ` en nog ${open.length - 4}` : ""}.`;
@@ -940,7 +941,7 @@ hoofd.addEventListener("click", e => {
   }
   if (t.id === "vv_intrekken") {
     wijzig(() => { delete o.vervroeging; }, "Aanvraag eerder afleveren ingetrokken");
-    toast("Ingetrokken. De werkplaats hoeft de aanvraag niet meer te beoordelen.", "groen");
+    toast(`Ingetrokken. De werkplaats hoeft de aanvraag niet meer te beoordelen.${o.afleverdatum ? "" : ` Kies nu zelf een afleverdatum vanaf ${datumKort(vroegsteAflevering(o))}.`}`, "groen");
     return;
   }
   if (d.klantsoort) { wijzig(() => zet(o, "klant.soort", d.klantsoort), `Klant: ${KLANTSOORTEN[d.klantsoort].toLowerCase()}`); return; }
@@ -1018,9 +1019,13 @@ hoofd.addEventListener("click", e => {
     if (!datum) { toast("Kies de gewenste afleverdatum."); return; }
     if (!datumTeVroeg(o, datum)) { toast("Die datum kan gewoon, daar is geen akkoord voor nodig. Vul hem in als afleverdatum."); return; }
     if (!reden) { toast("Schrijf erbij waarom het eerder moet; dat helpt de werkplaats beslissen."); return; }
+    /* de werkplaats moet de aanvraag meteen zien: een nieuwe order wordt daarom nu een concept */
+    const werdConcept = nogNietOpgeslagen();
+    if (werdConcept) o.log.push({ op: nu(), door: ik.naam, wat: "Opgeslagen als concept" });
+    vastleggen();
     wijzig(() => { o.vervroeging = { datum, blok, reden, door: ik.naam, op: nu(), status: "open" }; },
       `Eerder afleveren aangevraagd bij de werkplaats: ${datumKort(datum)}, ${blokTekst(blok)}. Reden: ${reden}`);
-    toast(`${persoonVanRol(o, "serviceadviseur")} ziet de aanvraag in het werkplaatsscherm. Tot zijn akkoord blijft de afleverdatum open.`);
+    toast(`${persoonVanRol(o, "serviceadviseur")} ziet de aanvraag nu in het werkplaatsscherm.${werdConcept ? " De order is opgeslagen als concept." : ""} Je hoeft niet op het antwoord te wachten: vul de rest in en sla op.`);
     return;
   }
   if (t.id === "wijz_sturen") {

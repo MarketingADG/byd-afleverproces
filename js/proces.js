@@ -155,10 +155,12 @@ function puntenVoor(o, nr) {
   const add = (groep, punt) => p.push({ groep, verplicht: true, ...punt });
   /* De afleverdatum plan je bij binnenkomst. Bij de factuuraanvraag bevestig je hem; daarna
      gaat een wijziging via de administratie. */
-  const afspraak = groep => {
-    add(groep, { key: "afleverdatum", label: "Afleverdatum", soort: "datum", pad: "afleverdatum",
+  /* volgt: in fase 1 mag de datum nog volgen als de werkplaats een aanvraag voor eerder afleveren
+     beoordeelt (zie datumVolgt). In fase 3 niet: de factuur kan pas met een echte datum. */
+  const afspraak = (groep, volgt = false) => {
+    add(groep, { key: "afleverdatum", label: "Afleverdatum", soort: "datum", pad: "afleverdatum", volgt,
       hint: o.type === "import" && !o.auto?.kenteken ? "Import: verwachte datum, definitief zodra het kenteken er is" : "Plan je bij binnenkomst. Zet de afspraak daarna in de agenda van bydgroningen@" });
-    add(groep, { key: "aflevertijd", label: "Tijdsblok", soort: "blok", pad: "aflevertijd" });
+    add(groep, { key: "aflevertijd", label: "Tijdsblok", soort: "blok", pad: "aflevertijd", volgt });
   };
 
   if (nr === 1 && handel(o)) return puntenHandel(o);
@@ -217,7 +219,7 @@ function puntenVoor(o, nr) {
       add("Auto", { key: "team_info", label: "Team geïnformeerd, ook Meppel", soort: "actie", knop: "Stuur melding met chassisnummer" });
     }
     if (o.voorraad === "winkel" && (nieuw || o.type === "gebruikt")) {
-      afspraak("Auto");
+      afspraak("Auto", true);
       add("Auto", { key: "binnen", label: "Auto binnen gemeld", soort: "actie", knop: "Auto is binnen", hint: "Staat al op de vestiging, dus meteen binnen melden" });
     }
     /* de verkoper ziet welke accessoires er uit de offerte zijn meegekomen (feedback Mark) */
@@ -336,6 +338,7 @@ function puntKlaar(o, punt) {
   /* na 30 dagen zijn de klantgegevens gewist; dat heropent fase 1 niet */
   if (o.gewist && punt.pad?.startsWith("klant.")) return true;
   if (punt.soort === "info" || punt.soort === "lijst" || punt.soort === "regels" || punt.soort === "klantsoort") return true;
+  if (punt.volgt && datumVolgt(o)) return true;
   if (punt.soort === "klaarmail") return klaarmailGedaan(o);
   if (punt.soort === "vink" || punt.soort === "actie" || punt.soort === "upload") return !!o.vink?.[punt.key];
   if (punt.soort === "janee") return typeof lees(o, punt.pad) === "boolean";
@@ -679,6 +682,14 @@ function datumTeVroeg(o, datum) {
   return datum < vroegsteAflevering(o);
 }
 function vervroegingOpen(o) { return o.vervroeging?.status === "open"; }
+function vervroegingAfgewezen(o) { return o.vervroeging?.status === "afgewezen" && !o.afleverdatum; }
+/* Loopt er een aanvraag voor eerder afleveren, dan houdt de lege afleverdatum fase 1 niet tegen:
+   de verkoper slaat de order op en de datum komt erin zodra de werkplaats akkoord geeft. Zonder
+   deze regel bleef de order een concept en zag de werkplaats de aanvraag nooit (feedback Mark
+   2026-12-15). Wijst de werkplaats af bij een order die al is opgeslagen, dan blijft fase 1 dicht
+   en krijgt de verkoper de taak om een datum te kiezen; anders zou de afwijzing fase 2 op slot
+   zetten. Een concept dat wordt afgewezen heeft eerst een datum nodig. */
+function datumVolgt(o) { return vervroegingOpen(o) || (vervroegingAfgewezen(o) && !o.concept); }
 
 /* Het afleverformulier zoals VA hem krijgt, in de opzet van Mark (2026-12-08): rij 2 en de
    lege tussenrijen zijn weg, en er staat alleen in wat voor deze order geldt. Nieuw: met

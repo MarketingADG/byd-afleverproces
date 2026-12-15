@@ -110,9 +110,11 @@ function alleTaken() {
     if (vervroegingOpen(o))
       taak("vervroeging", "serviceadviseur", { kleur: "oranje", deadline: naarIso(vandaag()), link: "werkplaats.html",
         kop: "Eerder afleveren beoordelen", wat: `${o.vervroeging.door} vraagt ${datumKort(o.vervroeging.datum)}; normaal vroegst ${datumKort(vroegsteAflevering(o))}` });
-    if (o.vervroeging?.status === "afgewezen" && !o.afleverdatum)
-      taak("vervroeging-af", "verkoper", { kleur: "oranje", deadline: naarIso(vandaag()), anker: o.vink.binnen ? 3 : 1,
-        kop: "Afleverdatum kiezen", wat: `Eerder afleveren afgewezen${o.vervroeging.reactie ? `: ${o.vervroeging.reactie}` : ""}. Vroegst ${datumKort(vroegsteAflevering(o))}` });
+    /* de melding aan de verkoop dat het niet gaat lukken (feedback Mark 2026-12-15); een concept
+       heeft de datum in fase 1, een opgeslagen order in fase 3 */
+    if (vervroegingAfgewezen(o))
+      taak("vervroeging-af", "verkoper", { kleur: "rood", deadline: naarIso(vandaag()), anker: o.concept ? 1 : 3,
+        kop: "Eerder afleveren gaat niet lukken", wat: `De werkplaats wees ${datumKort(o.vervroeging.datum)} af${o.vervroeging.reactie ? `: ${o.vervroeging.reactie}` : ""}. Kies een datum vanaf ${datumKort(vroegsteAflevering(o))}` });
 
     /* geen taken voor de administratie (feedback Mark 2026-12-10): de factuur en een uitgestelde
        aflevering gaan per mail naar VA en worden daar buiten de module om verwerkt */

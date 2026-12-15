@@ -89,14 +89,28 @@ function tekenTaken() {
   const wachtend = lopendeOrders().flatMap(o => wachtOpVerkoper(o).map(m => ({ o, m })));
   const toevoegingen = lopendeOrders().flatMap(o => openToevoegingen(o).map(t => ({ o, t })));
   const platen = lopendeOrders().filter(o => wittePlaatNodig(o));
-  const vervroegingen = lopendeOrders().filter(o => vervroegingOpen(o));
+  /* ook van een concept: de verkoper vraagt eerder afleveren vaak aan terwijl hij fase 1 nog invult
+     (feedback Mark 2026-12-15: de werkplaats zag de aanvraag niet) */
+  const vervroegingen = orders.filter(o => vervroegingOpen(o) && huidigeFase(o) !== "klaar" && !o.zonderWerkplaats && o.type !== "handel");
   const inst = laadInstellingen();
   const magSnelheid = ["serviceadviseur", "manager"].includes(ik.rol);
 
+  /* eerder afleveren: de verkoop vraagt een datum vóór de vroegst mogelijke. Staat bovenaan bij de
+     opmerkingen; hier keurt de werkplaats goed of af (feedback Mark 2026-12-15) */
+  const vervroegRijen = vervroegingen.map(o => { const v = o.vervroeging; return `
+        <div class="taak beoordeel-rij"><span class="stip st-oranje"></span>
+          <div><a class="wie" href="order.html?id=${o.id}#fase-${o.concept ? 1 : 3}">${esc(klantNaam(o))}</a><div class="sub">${esc(autoNaam(o))} · eerder afleveren · normaal vroegst ${datumKort(vroegsteAflevering(o))}</div></div>
+          <div class="wat"><div class="kop">${esc(v.door)} vraagt ${datumKort(v.datum)}, ${blokTekst(v.blok)}</div><div class="sub">Reden: ${esc(v.reden)}</div></div>
+          <div class="actie beoordeel">
+            <button type="button" class="knop" data-vv-akkoord="${o.id}">${icoon("vink", 14)}Goedkeuren</button>
+            <label class="vh" for="vv_re_${o.id}">Reden afkeuren</label><input id="vv_re_${o.id}" class="invoer" placeholder="Reden bij afkeuren">
+            <button type="button" class="knop" data-vv-af="${o.id}">Afkeuren</button>
+          </div></div>`; }).join("");
+
   /* reacties van de verkoop op jouw opmerkingen: jij zet ze op opgelost (feedback Mark, punt 1) */
-  const reactiesHtml = reacties.length || wachtend.length ? `
-    <section class="taken-groep"><h2>Opmerkingen aan de verkoop <span class="n">${reacties.length + wachtend.length}</span></h2>
-      <div class="rijen">${reacties.map(({ o, m }) => {
+  const reactiesHtml = vervroegingen.length || reacties.length || wachtend.length ? `
+    <section class="taken-groep"><h2>Opmerkingen van en aan de verkoop <span class="n">${vervroegingen.length + reacties.length + wachtend.length}</span></h2>
+      <div class="rijen">${vervroegRijen}${reacties.map(({ o, m }) => {
         const re = m.reacties[m.reacties.length - 1];
         return `<div class="taak met-knop"><span class="stip st-oranje"></span>
           <div><a class="wie" href="order.html?id=${o.id}#fase-${m.fase}">${esc(klantNaam(o))}</a><div class="sub">Jouw opmerking: ${esc(m.tekst)}</div></div>
@@ -134,20 +148,6 @@ function tekenTaken() {
           <button type="button" class="knop" data-witteplaat="${o.id}">${icoon("vink", 14)}Uitgevoerd</button></div>`).join("")}</div>
     </section>` : "";
 
-  /* eerder afleveren: de verkoop vraagt een datum vóór de vroegst mogelijke (feedback Mark) */
-  const vervroegHtml = vervroegingen.length ? `
-    <section class="taken-groep"><h2>Eerder afleveren beoordelen <span class="n">${vervroegingen.length}</span></h2>
-      <div class="rijen">${vervroegingen.map(o => { const v = o.vervroeging; return `
-        <div class="taak beoordeel-rij"><span class="stip st-oranje"></span>
-          <div><a class="wie" href="order.html?id=${o.id}#fase-3">${esc(klantNaam(o))}</a><div class="sub">${esc(autoNaam(o))} · normaal vroegst ${datumKort(vroegsteAflevering(o))}</div></div>
-          <div class="wat"><div class="kop">${datumKort(v.datum)}, ${blokTekst(v.blok)}</div><div class="sub">${esc(v.door)}: ${esc(v.reden)}</div></div>
-          <div class="actie beoordeel">
-            <button type="button" class="knop" data-vv-akkoord="${o.id}">${icoon("vink", 14)}Akkoord</button>
-            <label class="vh" for="vv_re_${o.id}">Reden afwijzen</label><input id="vv_re_${o.id}" class="invoer" placeholder="Reden bij afwijzen">
-            <button type="button" class="knop" data-vv-af="${o.id}">Afwijzen</button>
-          </div></div>`; }).join("")}</div>
-    </section>` : "";
-
   /* afleversnelheid: standaard 6 werkdagen, tijdelijk aan te passen tot een datum. Staat
      bovenaan de pagina (feedback Mark 2026-12-09) */
   const nuDagen = wpDagen();
@@ -163,7 +163,7 @@ function tekenTaken() {
     </section>`;
 
   document.getElementById("wp_snelheid_blok").innerHTML = snelheidHtml;
-  document.getElementById("wp_meldingen").innerHTML = vervroegHtml + reactiesHtml + toevoegingenHtml + platenHtml;
+  document.getElementById("wp_meldingen").innerHTML = reactiesHtml + toevoegingenHtml + platenHtml;
   tekenLijsten();
 }
 
@@ -352,13 +352,13 @@ opDocument("click", e => {
       Object.assign(v, { status: "akkoord", beoordeeldDoor: ik.naam, beoordeeldOp: nu() });
       o.afleverdatum = v.datum; o.aflevertijd = v.blok;
       o.log.push({ op: nu(), door: ik.naam, wat: `Eerder afleveren goedgekeurd: ${datumKort(v.datum)}, ${blokTekst(v.blok)}` });
-      toast(`Akkoord. De afleverdatum van ${klantNaam(o)} staat nu op ${datumKort(v.datum)}.`, "groen");
+      toast(`Goedgekeurd. De afleverdatum van ${klantNaam(o)} staat nu op ${datumKort(v.datum)}.`, "groen");
     } else {
       const reactie = document.getElementById(`vv_re_${o.id}`).value.trim();
       if (!reactie) { toast("Schrijf erbij waarom het niet kan, dan weet de verkoop waar hij aan toe is."); return; }
       Object.assign(v, { status: "afgewezen", reactie, beoordeeldDoor: ik.naam, beoordeeldOp: nu() });
-      o.log.push({ op: nu(), door: ik.naam, wat: `Eerder afleveren afgewezen (${datumKort(v.datum)}): ${reactie}` });
-      toast(`Afgewezen. ${o.verkoper} kiest een datum vanaf ${datumKort(vroegsteAflevering(o))}.`);
+      o.log.push({ op: nu(), door: ik.naam, wat: `Eerder afleveren afgewezen (${datumKort(v.datum)}): ${reactie}. Melding naar ${o.verkoper}` });
+      toast(`Afgekeurd. ${o.verkoper} krijgt de melding in de takenlijst en kiest een datum vanaf ${datumKort(vroegsteAflevering(o))}.`);
     }
     bewaar(orders);
     tekenWeek(); tekenTaken();
