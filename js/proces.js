@@ -515,13 +515,17 @@ function contactVastleggen(o, door, tekst, keuze, nieuw, veld) {
 }
 
 /* ---------- mail aan de klant: uw auto staat klaar (feedback Mark 2026-12-10) ----------
-   Is de auto binnen en de afleverdatum gepland, dan krijgt de verkoper 2 dagen voor de
+   Is de auto werkplaatsklaar en de afleverdatum gepland, dan krijgt de verkoper 2 dagen voor de
    aflevering de taak om de mail te versturen of over te slaan (bijvoorbeeld bij een bedrijf
    waar het er niet toe doet). Valt 2 dagen ervoor in het weekend, dan de vrijdag. De mail gaat
    vanaf bydgroningen@ met de naam van de verkoper eronder; antwoorden komen bij de verkoper.
    Verschuift de afleverdatum daarna, dan komt de taak terug voor de nieuwe datum. De tekst
    staat ook in de edge function aflever-mail (wip/m365/edge-mail/index.ts): wijzig ze samen. */
-function klaarmailKan(o) { return !handel(o) && !o.concept && !o.gewist && !!o.vink?.binnen && !!o.afleverdatum && !!o.aflevertijd && !o.vink?.afgeleverd; }
+/* Alles geregeld voor de mail, los van de werkplaats. */
+function klaarmailGepland(o) { return !handel(o) && !o.concept && !o.gewist && !!o.vink?.binnen && !!o.afleverdatum && !!o.aflevertijd && !o.vink?.afgeleverd; }
+/* De klant krijgt pas bericht als de werkplaats de auto klaar heeft gemeld (feedback Mark
+   2026-12-15). Zonder werkplaats is er niets om op te wachten; een heropende fase 4 telt niet als klaar. */
+function klaarmailKan(o) { return klaarmailGepland(o) && ["groen", "nvt"].includes(faseStatus(o, 4)); }
 function klaarmailGedaan(o) { return !!o.klaarmail && o.klaarmail.datum === o.afleverdatum; }
 function klaarmailVanaf(o) { return wpDeadline(o); }
 function klaarmailTaak(o) {

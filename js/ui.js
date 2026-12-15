@@ -174,6 +174,38 @@ function actiefVanPagina() {
   return null;
 }
 
+/* ---------- aankondiging bovenaan ----------
+   Eén korte balk boven de inhoud, voor iedereen die is ingelogd. Wegklikken onthoudt deze
+   browser per aankondiging (id): een nieuwe tekst met een nieuw id komt dus weer in beeld.
+   link is optioneel: { tekst, href }. Geen aankondiging meer: zet AANKONDIGING op null. */
+/* Klaar voor later, nog niet live (Jasper zet hem aan):
+   { id: "authenticator-2026-12", tekst: "Binnenkort starten we met inloggen via authenticator. Meld je alvast aan.", link: null } */
+const AANKONDIGING = null;
+const AANKONDIGING_WEG = "byd-aankondiging-weg";
+
+function aankondigingBalk() {
+  try {
+    const staat = document.querySelector(".aankondiging");
+    const weg = !AANKONDIGING || localStorage.getItem(AANKONDIGING_WEG) === AANKONDIGING.id;
+    const menu = document.querySelector("aside.zijmenu");
+    if (weg || !menu) { if (staat) staat.remove(); document.body.classList.remove("met-balk"); return; }
+    if (staat) return;
+    const balk = document.createElement("div");
+    balk.className = "aankondiging";
+    balk.setAttribute("role", "status");
+    const a = AANKONDIGING.link;
+    balk.innerHTML = `<p>${esc(AANKONDIGING.tekst)}${a ? ` <a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.tekst)}</a>` : ""}</p>` +
+      `<button type="button" class="aankondiging-sluit" aria-label="Melding sluiten" title="Sluiten"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+    balk.querySelector("button").addEventListener("click", () => {
+      try { localStorage.setItem(AANKONDIGING_WEG, AANKONDIGING.id); } catch (e) { }
+      balk.remove();
+      document.body.classList.remove("met-balk");
+    });
+    menu.after(balk);
+    document.body.classList.add("met-balk");
+  } catch (e) { }
+}
+
 /* Zet het menu meteen neer uit de onthouden eigen rol (naam, rol, vestiging; geen
    klantgegevens), nog voordat de database antwoordt. Zo staat de pagina er direct in
    plaats van een seconde leeg; kopbalk() vervangt dit zodra de echte gegevens binnen zijn.
@@ -187,6 +219,7 @@ function vroegeKopbalk() {
     const actief = actiefVanPagina();
     if (actief && !MENU_PER_ROL[ik.rol].includes(actief)) return;
     document.body.prepend(zijmenuEl(ik, actief, {}));
+    aankondigingBalk();
     document.body.classList.add("laden");
   } catch (e) { }
 }
@@ -205,6 +238,7 @@ function kopbalk(actief) {
   const zij = zijmenuEl(ik, actief, tellers);
   const bestaand = document.querySelector(".zijmenu");
   if (bestaand) bestaand.replaceWith(zij); else document.body.prepend(zij);
+  aankondigingBalk();
   document.body.classList.remove("laden");
   return ik;
 }
@@ -489,13 +523,14 @@ async function _toonPagina(href, duwen) {
 
   /* Niet alleen <main> wisselen: een pagina kan naast main nog losse elementen onder body
      hebben (zoals het dialoogvenster van de werkplaats). We vervangen alle inhoud, maar laten
-     het menu, de scripts en lopende toasts staan. */
+     het menu, de aankondiging, de scripts en lopende toasts staan. */
   const menu = document.querySelector("aside.zijmenu");
   [...document.body.children].forEach(el => {
-    if (el === menu || el.tagName === "SCRIPT" || el.classList.contains("toasts")) return;
+    if (el === menu || el.tagName === "SCRIPT" || el.classList.contains("toasts") || el.classList.contains("aankondiging")) return;
     el.remove();
   });
-  const anker = menu ? menu.nextSibling : document.body.firstChild;
+  const balk = document.querySelector("body > .aankondiging");
+  const anker = balk ? balk.nextSibling : menu ? menu.nextSibling : document.body.firstChild;
   for (const el of [...doc.body.children]) {
     if (el.tagName === "SCRIPT") continue;
     const kopie = document.importNode(el, true);

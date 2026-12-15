@@ -202,7 +202,8 @@ function puntHtml(p, mag) {
       const km = o.klaarmail, gedaan = klaarmailGedaan(o), verstuurd = gedaan && km.status === "verstuurd";
       if (verstuurd) meta = `Verstuurd door ${km.door}, ${tijdstip(km.op)}.`;
       else if (gedaan) meta = `Overgeslagen door ${km.door}, ${tijdstip(km.op)}.`;
-      else if (!klaarmailKan(o)) meta = "Optioneel. Kan zodra de auto binnen is en de afleverdatum met tijdsblok gepland staat.";
+      else if (!klaarmailGepland(o)) meta = "Optioneel. Kan zodra de auto binnen en werkplaatsklaar is en de afleverdatum met tijdsblok gepland staat.";
+      else if (!klaarmailKan(o)) meta = "Optioneel. Kan zodra de werkplaats de auto klaar heeft gemeld.";
       else meta = `Optioneel. Vanaf ${datumKort(klaarmailVanaf(o))}, 2 dagen voor de aflevering, staat dit als taak bij ${o.verkoper}. Eerder versturen kan hier.`;
       if (klaarmailKan(o) && (mag || verstuurd)) ctl = `<button type="button" class="knop" id="${id}" data-klaarmail="1">${verstuurd ? "Bekijken" : gedaan ? "Alsnog versturen" : "Bekijken en versturen"}</button>`;
       break;

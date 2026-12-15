@@ -666,3 +666,18 @@ details.opgelost .items{margin-top:10px}
 .mail-banner{display:block;width:100%;max-width:560px;margin-top:6px}
 .mail-acties{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 20px 0}
 @media (max-width:760px){.tv-feiten{grid-template-columns:1fr}.tv-lijst{grid-template-columns:1fr}}
+
+/* ---------- aankondiging bovenaan (aankondigingBalk in ui.js) ----------
+   Eigen rij boven de inhoud, naast het menu. Op een smal scherm helemaal bovenaan. */
+body.met-balk{grid-template-rows:auto minmax(0,1fr);grid-template-areas:"menu balk" "menu inhoud"}
+.aankondiging{grid-area:balk;display:flex;align-items:center;gap:12px;padding:6px 12px 6px 32px;background:var(--ink);color:#fff;font-size:var(--t-tekst);line-height:1.4}
+.aankondiging p{margin:0;flex:1;min-width:0}
+.aankondiging a{color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.aankondiging-sluit{flex:none;display:grid;place-items:center;width:28px;height:28px;border:none;border-radius:var(--r-sm);background:transparent;color:#fff;opacity:.75;cursor:pointer}
+.aankondiging-sluit:hover{opacity:1;background:rgba(255,255,255,.14)}
+.aankondiging-sluit:focus-visible{opacity:1;outline:2px solid #fff;outline-offset:1px}
+@media (max-width:900px){
+  body.met-balk{grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"balk" "menu" "inhoud"}
+  .aankondiging{padding-left:16px}
+}
+@media print{.aankondiging{display:none}}

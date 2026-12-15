@@ -83,7 +83,7 @@ function alleTaken() {
     else if (t)
       taak(`contact-${t.soort}`, t.wie, { kleur: onderwegKleur(o) === "grijs" ? "oranje" : onderwegKleur(o), deadline: naarIso(vandaag()), kop: "Contact met de klant", wat: t.tekst, venster: "contact" });
 
-    /* auto binnen en afleverdatum gepland: 2 dagen vooraf de mail "uw auto staat klaar" */
+    /* auto werkplaatsklaar en afleverdatum gepland: vanaf 2 dagen vooraf de mail "uw auto staat klaar" */
     if (klaarmailTaak(o))
       taak("klaarmail", "verkoper", { kleur: "oranje", deadline: naarIso(vandaag()), kop: "Mail aan de klant: uw auto staat klaar",
         wat: `Aflevering ${datumKort(o.afleverdatum)}, ${blokTekst(o.aflevertijd)}. Versturen of overslaan`, venster: "klaarmail", anker: 5 });
