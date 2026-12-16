@@ -15,6 +15,39 @@ let weergave = "bord";
 
 const orderVan = imp => orders.find(o => o.auto.chassis === imp.chassis);
 
+/* Verwijderen (feedback Mark 2026-12-15): bijvoorbeeld als de auto via Meppel wordt
+   geïmporteerd. Alleen de manager, en altijd met een tweede keer bevestigen. */
+const magWeg = ik.rol === "manager";
+const wegKnop = imp => magWeg ? `<button type="button" class="knop link" data-weg="${esc(imp.chassis)}" aria-label="${esc(`${imp.merk} ${imp.model}, meldcode ${meldcode(imp)} verwijderen`)}">Verwijderen</button>` : "";
+
+function wegVenster(imp) {
+  /* een lopende order leest binnenmelding en kenteken uit deze lijst en loopt zonder de auto vast */
+  const o = orders.find(x => x.auto.chassis === imp.chassis && !x.vink?.afgeleverd);
+  const dlg = document.createElement("dialog");
+  dlg.className = "venster taak-venster";
+  dlg.setAttribute("aria-labelledby", "weg_titel");
+  dlg.innerHTML = `<div class="venster-kop"><div><h2 id="weg_titel">${o ? "Deze auto kan nog niet weg" : "Auto verwijderen uit de importlijst?"}</h2>
+      <p>${esc([`${imp.merk} ${imp.model}`, imp.uitvoering, imp.chassis].filter(Boolean).join(" · "))}</p></div></div>
+    <div class="tv-inhoud"><p class="tv-doe">${o
+      ? `Hij hoort bij de order van ${esc(klantNaam(o))} (${esc(o.verkoper)}). Die order haalt de binnenmelding en het kenteken uit de importlijst. Kies eerst in fase 1 van de order een andere auto, of verwijder de order als hij niet doorgaat.`
+      : "De auto verdwijnt voor iedereen uit de importlijst, met alle stappen die zijn vastgelegd. Dit kun je niet terugdraaien."}</p></div>
+    <div class="venster-voet rij-knoppen">${o
+      ? `<a class="knop donker" href="order.html?id=${esc(o.id)}#fase-1">Order openen</a><button type="button" class="knop" data-sluit="1">Sluiten</button>`
+      : `<button type="button" class="knop donker" data-echt="1">Definitief verwijderen</button><button type="button" class="knop" data-sluit="1" autofocus>Annuleren</button>`}</div>`;
+  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("click", e => {
+    if (e.target === dlg || e.target.dataset.sluit) { dlg.close(); return; }
+    if (!e.target.dataset.echt) return;
+    imports.splice(imports.indexOf(imp), 1);
+    bewaarImports(imports);
+    dlg.close();
+    toast(`${imp.merk} ${imp.model} is verwijderd uit de importlijst.`);
+    teken();
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
 function rij(imp, i) {
   const o = orderVan(imp);
   const stand = importStand(imp);
@@ -32,6 +65,7 @@ function rij(imp, i) {
           ? `<label class="vh" for="kent_${i}">Kenteken</label><input id="kent_${i}" class="invoer" placeholder="Kenteken" data-kenteken="${esc(imp.chassis)}"><button type="button" class="knop donker" data-volgende="${esc(imp.chassis)}">Kenteken opslaan</button>`
           : `<button type="button" class="knop donker" data-volgende="${esc(imp.chassis)}">${esc(volgende)}${stand === 1 ? " gestart" : ""}</button>`}
         ${stand ? `<button type="button" class="knop link" data-terug="${esc(imp.chassis)}">Stap terugzetten</button>` : ""}
+        ${wegKnop(imp)}
       </div>
     </div>
   </div>`;
@@ -49,6 +83,7 @@ function stapKnoppen(imp, i) {
       ? `<label class="vh" for="kent_${i}">Kenteken</label><input id="kent_${i}" class="invoer" placeholder="Kenteken" data-kenteken="${esc(imp.chassis)}"><button type="button" class="knop donker" data-volgende="${esc(imp.chassis)}">Kenteken opslaan</button>`
       : `<button type="button" class="knop donker" data-volgende="${esc(imp.chassis)}">${esc(volgende)}${stand === 1 ? " gestart" : ""}</button>`}
     ${stand ? `<button type="button" class="knop link" data-terug="${esc(imp.chassis)}">Stap terug</button>` : ""}
+    ${wegKnop(imp)}
   </div>`;
 }
 
@@ -124,6 +159,7 @@ opDocument("click", e => {
       : `${IMPORT_STAPPEN[stand]} vastgelegd.`, stand === 6 ? "groen" : "");
     teken();
   }
+  if (d.weg && magWeg) { wegVenster(imports.find(i => i.chassis === d.weg)); return; }
   if (d.terug) {
     const imp = imports.find(i => i.chassis === d.terug);
     const stand = importStand(imp) - 1;

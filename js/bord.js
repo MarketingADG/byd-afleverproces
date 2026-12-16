@@ -17,7 +17,7 @@ const imports = laadImports();
 const fVerkoper = document.getElementById("f_verkoper");
 /* ook de afleverspecialist en de manager als zij orders op hun naam hebben (feedback Mark 2026-11-25) */
 verkopersMetOrders(orders).forEach(naam => fVerkoper.insertAdjacentHTML("beforeend", `<option>${esc(naam)}</option>`));
-if (ik.rol === "verkoper") fVerkoper.value = ik.naam;
+/* standaard alle verkopers, ook voor een verkoper: iedereen ziet alle afleveringen (feedback Mark 2026-12-15) */
 
 const HERKOMST = { "andere-locatie": "Andere vestiging", bestelling: "Bestelling", winkel: "Op voorraad" };
 const importVan = o => imports.find(i => i.chassis === o.auto.chassis);
@@ -71,7 +71,7 @@ function blok(o, rij, i) {
   if (rij === 2) {
     const delen = verkoopDelen(o);
     const volgende = delen.find(d => !d.klaar);
-    const nuTekst = !volgende ? "Klaar voor aflevering" : volgende.open ? `Nu: ${eersteKlein(volgende.label)}` : volgende.nr === 3 ? "Wacht op de werkplaats" : "Wacht op het kenteken";
+    const nuTekst = !volgende ? "Klaar voor aflevering" : volgende.open ? `Nu: ${eersteKlein(volgende.label)}` : deelWachtOp(o, volgende);
     midden = `<div class="b2">${esc(o.auto.model)}${o.auto.kenteken ? " · " + esc(o.auto.kenteken) : ""}${o.type !== "nieuw" ? " · " + TYPES[o.type] : ""}</div>
       ${kleur === "rood" ? `<div class="reden">${esc(waaromTeLaat(o, FASES.find(f => faseStatus(o, f.nr) === "rood").nr))}</div>` : ""}
       ${wachtOpVerkoper(o).length ? `<div class="reden">Werkplaats wacht op reactie van ${esc(o.verkoper.split(" ")[0])}</div>` : ""}

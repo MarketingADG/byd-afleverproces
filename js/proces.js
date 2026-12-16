@@ -616,19 +616,31 @@ function werkplaatsStatus(o) {
 
 /* ---------- de balk van verkoop en afleverspecialist ----------
    Vijf delen. Elk deel wordt een taak voor de verkoper zodra het "open" staat, en groen als
-   het "klaar" is. Volladen is alleen een taak als de werkplaats niet kon laden. */
+   het "klaar" is. Volladen is alleen een taak als de werkplaats niet kon laden.
+   Een deel gaat pas open als je het ook echt kunt doen (feedback Mark 2026-12-15): kenteken en
+   factuur als fase 3 loopt (factuur pas als de auto binnen is gemeld), en volladen, poetsapp en showroom pas als de auto werkplaatsklaar is. */
 function verkoopDelen(o) {
   const v = o.vink || {};
+  const fase3 = faseStatus(o, 3) !== "grijs", fase5 = faseStatus(o, 5) !== "grijs";
+  const wpRond = o.zonderWerkplaats ? !o.concept && !!v.binnen : faseStatus(o, 4) === "groen";
   const d = [
-    { nr: 1, label: "Kenteken toevoegen", klaar: !!o.auto?.kenteken, open: kentekenTaakOpen(o) },
-    { nr: 2, label: "Afleverdatum bevestigen, factuur aanvragen", klaar: !!v.factuur, open: !!o.auto?.kenteken },
-    { nr: 3, label: "Auto volladen", klaar: volGeladen(o), open: o.zonderWerkplaats ? !!v.binnen : !!v.wp_klaar && o.geladen === "nee" },
-    { nr: 4, label: "In de poetsapp zetten", klaar: !!v.poetsapp || !!o.poets?.datum, open: volGeladen(o) && faseStatus(o, 5) !== "grijs" },
-    { nr: 5, label: "Gepoetst in de showroom", klaar: !!v.showroom, open: !!v.poetsapp || !!o.poets?.datum }
+    { nr: 1, label: "Kenteken toevoegen", klaar: !!o.auto?.kenteken, open: fase3 && kentekenTaakOpen(o) },
+    { nr: 2, label: "Afleverdatum bevestigen, factuur aanvragen", klaar: !!v.factuur, open: fase3 && !!v.binnen && !!o.auto?.kenteken },
+    { nr: 3, label: "Auto volladen", klaar: volGeladen(o), open: wpRond && (!!o.zonderWerkplaats || o.geladen === "nee") },
+    { nr: 4, label: "In de poetsapp zetten", klaar: !!v.poetsapp || !!o.poets?.datum, open: volGeladen(o) && fase5 },
+    { nr: 5, label: "Gepoetst in de showroom", klaar: !!v.showroom, open: fase5 && (!!v.poetsapp || !!o.poets?.datum) }
   ];
   /* de import regelt deel 1 zelf via de importlijst */
   if (o.type === "import") d[0].label = "Kenteken via de importlijst";
   return d;
+}
+
+/* Waarop een deel dat nog niet open is wacht, voor op het bord. */
+function deelWachtOp(o, deel) {
+  const rond = nr => ["groen", "nvt"].includes(faseStatus(o, nr));
+  if (!rond(1)) return "Wacht op fase 1 van de verkoop";
+  if (deel.nr <= 2) return "Wacht op het kenteken";
+  return rond(4) ? "Wacht op de OTT-code" : "Wacht op de werkplaats";
 }
 
 /* ---------- import ----------

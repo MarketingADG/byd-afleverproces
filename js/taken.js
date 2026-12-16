@@ -20,13 +20,19 @@ const kies = document.getElementById("f_persoon");
 
 /* taken van de werkplaats ziet alleen de werkplaats zelf en de manager, ook onder Iedereen
    (feedback Mark, punt 5 en 2026-12-09): de verkoop hoeft ze niet te verwerken */
-const zonderSa = !["serviceadviseur", "manager"].includes(ik.rol);
-kies.innerHTML = `<option value="">Iedereen</option>` +
-  PERSONEN.filter(p => !(zonderSa && p.rol === "serviceadviseur"))
-    .map(p => `<option value="${esc(p.naam)}">${esc(p.naam)} · ${ROLLEN[p.rol]}</option>`).join("");
-kies.value = ik.rol === "manager" ? "" : ik.naam;
-
 const VERKOOP = ["verkoper", "afleverspecialist"];
+const alsVerkoop = VERKOOP.includes(ik.rol);
+const zonderSa = !["serviceadviseur", "manager"].includes(ik.rol);
+/* de verkoop kiest alleen tussen verkoopcollega's: de verkopers, de afleverspecialist en wie verder
+   een order op zijn naam heeft. Standaard staat de lijst op Iedereen (feedback Mark 2026-12-15) */
+const rolVan = naam => PERSONEN.find(p => p.naam === naam)?.rol;
+const keuzes = alsVerkoop
+  ? [...new Set([...verkopersMetOrders(orders), ik.naam])].sort(opNaam).map(naam => ({ naam, rol: rolVan(naam) }))
+  : PERSONEN.filter(p => !(zonderSa && p.rol === "serviceadviseur"));
+kies.innerHTML = `<option value="">Iedereen</option>` +
+  keuzes.map(p => `<option value="${esc(p.naam)}">${esc(p.naam)}${p.rol ? ` · ${ROLLEN[p.rol]}` : ""}</option>`).join("");
+kies.value = alsVerkoop || ik.rol === "manager" ? "" : ik.naam;
+
 const lopend = s => s === "oranje" || s === "rood";
 
 /* de delen van de verkoop die je met één handeling afrondt; deel 2 (factuur aanvragen) niet,
@@ -124,6 +130,7 @@ function alleTaken() {
 
 function zichtbareTaken() {
   const alles = alleTaken();
+  if (alsVerkoop) return alles.filter(t => VERKOOP.includes(t.rol));
   return zonderSa ? alles.filter(t => t.rol !== "serviceadviseur") : alles;
 }
 

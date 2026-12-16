@@ -35,7 +35,7 @@ function acties(o) {
   /* eerder afleveren: afgewezen is een actie voor de verkoper, een open aanvraag ligt bij de werkplaats */
   if (vervroegingAfgewezen(o)) a.push({ kleur: "rood", wat: `Eerder afleveren gaat niet lukken${o.vervroeging.reactie ? `: ${o.vervroeging.reactie}` : ""}. Kies een datum vanaf ${datumKort(vroegsteAflevering(o))}`, fase: o.concept ? 1 : 3 });
   else if (v.binnen && !o.afleverdatum && !vervroegingOpen(o)) a.push({ kleur: "oranje", wat: "Afleverdatum plannen", fase: 3 });
-  if (o.auto.kenteken && o.afleverdatum && !v.factuur && !handel(o)) a.push({ kleur: o.afleverdatum && dagenTot(o.afleverdatum) <= 8 ? "rood" : "oranje", wat: "Afleverdatum bevestigen en factuur aanvragen", fase: 3 });
+  if (!o.concept && v.binnen && o.auto.kenteken && o.afleverdatum && !v.factuur && !handel(o)) a.push({ kleur: o.afleverdatum && dagenTot(o.afleverdatum) <= 8 ? "rood" : "oranje", wat: "Afleverdatum bevestigen en factuur aanvragen", fase: 3 });
   if (o.bnp && !v.bnp_contract && o.afleverdatum && dagenTot(o.afleverdatum) <= 7) a.push({ kleur: "oranje", wat: "BNP-contract nog niet binnen", fase: 5 });
   return a;
 }
@@ -51,7 +51,7 @@ function teken() {
   const onderweg = lopend.filter(o => !o.vink.binnen).sort((a, b) => (a.levertijd || "9").localeCompare(b.levertijd || "9"));
   const bijpraten = lopend.filter(o => contactTimer(o) || levertijdVoorbij(o));
   const zonderKenteken = lopend.filter(o => o.type === "nieuw" && o.vink.kent_aangevraagd && !o.auto.kenteken);
-  const factuurOpen = lopend.filter(o => o.auto.kenteken && !o.vink.factuur && !handel(o));
+  const factuurOpen = lopend.filter(o => o.vink.binnen && o.auto.kenteken && !o.vink.factuur && !handel(o));
 
   const lijst = [...concepten, ...lopend].flatMap(o => acties(o).map(a => ({ o, ...a })))
     .sort((a, b) => ({ rood: 0, oranje: 1, grijs: 2 }[a.kleur] - { rood: 0, oranje: 1, grijs: 2 }[b.kleur]));

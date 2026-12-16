@@ -460,7 +460,7 @@ details.opgelost .items{margin-top:10px}
 .keuze-datum input[type=radio]{accent-color:var(--ink)}
 
 /* ---------- taken met een knop ---------- */
-.taak.met-actie{grid-template-columns:8px minmax(0,1fr) minmax(0,1.6fr) 130px 96px}
+.taak.met-actie{grid-template-columns:8px minmax(0,1fr) minmax(0,1.6fr) 160px 100px}
 .taak.met-actie .wie{text-decoration:none}
 .taak.met-actie .wie:hover{text-decoration:underline}
 .taak .actie{text-align:right}
